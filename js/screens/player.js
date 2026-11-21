@@ -42,6 +42,8 @@ Nova.router.register('player', function (params) {
   // scrub is the position being picked with left/right (null when not scrubbing).
   var scrub = null, scrubFrom = 0, scrubResume = false, scrubFollowed = null, scrubTimer = null, followTimer = null, scrubCount = 0, scrubLast = 0;
   var retries = 0, lastSave = 0, rate = 1, numBuf = '';
+  // opens counts calls to open(), so an answer that arrives after a zap or retry can be ignored.
+  var opens = 0;
   var nextDismissed = false, nextShown = false, chList = null, chOpen = false, exiting = false;
   var aspect = Nova.prefs.get('aspect', 'fit');
   // Thumbnails need a second connection to the stream. On accounts allowed only one (most IPTV
@@ -55,6 +57,7 @@ Nova.router.register('player', function (params) {
 
   function open(startAt) {
     var url = Nova.api.streamUrl(item, ep);
+    opens++;
     nextDismissed = false;
     nextShown = false;
     $('.p-next').classList.remove('show');
@@ -124,6 +127,35 @@ Nova.router.register('player', function (params) {
       return;
     }
     setState('error');
+    // Often the provider is refusing the stream because every connection on the account is taken,
+    // by another device for example. The count lags a little behind, so it only picks the message:
+    // the retries above still run, in case it was a stream that had only just stopped.
+    var p = Nova.api.provider;
+    if (!p || !p.connections) return showError(msg);
+    var id = opens;
+    p.connections().then(function (c) {
+      if (exiting || id !== opens) return;
+      if (c.max > 0 && c.active >= c.max) accountBusy(c.max); else showError(msg);
+    }, function () {
+      if (!exiting && id === opens) showError(msg);
+    });
+  }
+
+  function accountBusy(max) {
+    Nova.ui.dialog({
+      title: 'Your account is in use',
+      text: (max === 1 ? 'Your plan allows one stream at a time, and it’s' : 'All ' + max + ' streams on your plan are') +
+        ' being used right now, probably by another device. Stop playing there, then try again. ' +
+        'If nothing else is playing, it can take a few minutes for your provider to notice a stream has stopped.',
+      buttons: [
+        { label: 'Try again', fn: function () { retries = 0; open(live ? 0 : engine.time()); } },
+        { label: 'Go back', fn: exit }
+      ],
+      onCancel: exit
+    });
+  }
+
+  function showError(msg) {
     Nova.ui.dialog({
       title: live ? 'This channel isn’t playing' : 'This title couldn’t be played',
       text: (msg || 'Unknown error') + '. The stream may be offline, or your provider may be limiting connections.',

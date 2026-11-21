@@ -40,6 +40,13 @@
       };
     });
   };
+  // How many of the account's connections are in use right now.
+  Xtream.prototype.connections = function () {
+    return this.call('').then(function (r) {
+      var u = (r && r.user_info) || {};
+      return { active: num(u.active_cons), max: num(u.max_connections) };
+    });
+  };
   Xtream.prototype.library = function () {
     var self = this;
     function cats(list) {

@@ -490,8 +490,10 @@ Nova.router.register('player', function (params) {
     renderProgress();
     previewAt(scrub);
     // Without frame previews, the paused picture itself moves to the spot once the presses pause.
+    // Not on the TV: each seek there freezes the app for a second or so, so it only seeks once,
+    // when the scrub ends.
     clearTimeout(followTimer);
-    if (!thumbs()) followTimer = setTimeout(function () { if (scrub != null) engine.seek(scrubFollowed = scrub); }, 300);
+    if (!thumbs() && engine.name !== 'AVPlay') followTimer = setTimeout(function () { if (scrub != null) engine.seek(scrubFollowed = scrub); }, 300);
     clearTimeout(scrubTimer);
     scrubTimer = setTimeout(function () { commitScrub(); }, 1600);
   }

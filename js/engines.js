@@ -134,17 +134,32 @@
     this.emit('state', 'paused');
   };
   AVEngine.prototype.isPaused = function () { return !!this.paused; };
-  // AVPlay rejects a seek while another is running, so the latest request waits its turn.
-  // The position updates at once so quick repeated skips add up instead of being lost.
+  // seekTo blocks the whole page until the seek is done (often a second or more on the TV), and
+  // AVPlay rejects a seek while another is running. So quick presses are gathered into one seek
+  // once they stop for a moment, and the latest request wins. The position updates at once so
+  // quick repeated skips add up instead of being lost.
   AVEngine.prototype.seek = function (sec) {
     var self = this, tk = this.token;
     this.cur = sec;
-    if (this.seeking) { this.pendingSeek = sec; return; }
+    this.pendingSeek = sec;
     this.seeking = true;
+    if (this.inSeek) return;
+    clearTimeout(this.seekTimer);
+    this.seekTimer = setTimeout(function () { self.runSeek(tk); }, 400);
+  };
+  AVEngine.prototype.runSeek = function (tk) {
+    var self = this, sec = this.pendingSeek;
+    if (tk !== this.token || sec == null) return;
+    this.pendingSeek = null;
+    this.inSeek = true;
     var done = function () {
       if (tk !== self.token) return;
+      self.inSeek = false;
+      if (self.pendingSeek != null) {
+        self.seekTimer = setTimeout(function () { self.runSeek(tk); }, 400);
+        return;
+      }
       self.seeking = false;
-      if (self.pendingSeek != null) { var s = self.pendingSeek; self.pendingSeek = null; return self.seek(s); }
       self.sync();
     };
     try { this.av.seekTo(Math.floor(sec * 1000), done, done); } catch (e) { done(); }
@@ -208,7 +223,9 @@
     if (!keepToken) this.token++;
     this.started = false;
     this.seeking = false;
+    this.inSeek = false;
     this.pendingSeek = null;
+    clearTimeout(this.seekTimer);
     try { this.av.stop(); } catch (e) {}
     try { this.av.close(); } catch (e) {}
   };

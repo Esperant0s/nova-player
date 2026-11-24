@@ -8,6 +8,8 @@
 
 Nova.idle = (function () {
   var SLIDE_MS = 12000, CHECK_MS = 5000, MAX_SLIDES = 30, PAUSED_MS = 10 * 60000;
+  // A title that was on the slideshow stays off it for this long, while there are others to show.
+  var REST_MS = 3 * 86400000;
   var el = null, bd = null, slides = [], at = 0, cur = null;
   var lastAct = Date.now(), shownAt = 0, slideTimer = null, token = 0;
 
@@ -32,20 +34,36 @@ Nova.idle = (function () {
     return a;
   }
 
-  // What to show: a few titles in progress and from My List among the suggestions, in random order.
+  // When each title was last on the slideshow, kept across restarts.
+  function shownList() {
+    var all = Nova.prefs.get('idleShown', {}), now = Date.now();
+    for (var k in all) if (now - all[k] > REST_MS) delete all[k];
+    return all;
+  }
+
+  // What to show: a few titles in progress and from My List among a wide pool of suggestions, in
+  // random order. Titles shown in the last few days go last, so each time brings different ones.
   function build() {
-    var out = [], seen = {};
+    var out = [], seen = {}, shown = shownList();
     function add(it, kicker) {
       var k = it && it.type + ':' + it.id;
       if (!it || seen[k] || (!it.img && !it.backdrop)) return;
       seen[k] = 1;
-      out.push({ item: it, kicker: kicker });
+      out.push({ item: it, kicker: kicker, key: k });
     }
     Nova.progress.continueList().slice(0, 5).forEach(function (p) { add(Nova.api.get(p.type, p.id), 'Continue watching'); });
     shuffle(Nova.favs.list().filter(function (f) { return f.type !== 'live'; })).slice(0, 5)
       .forEach(function (f) { add(Nova.api.get(f.type, f.id), 'From My List'); });
-    Nova.recommend.picks().forEach(function (it) { add(it, 'Top pick for you'); });
-    return shuffle(out).slice(0, MAX_SLIDES);
+    Nova.recommend.picks(null, null, 150).forEach(function (it) { add(it, 'Top pick for you'); });
+    var fresh = shuffle(out.filter(function (s) { return !shown[s.key]; }));
+    var stale = out.filter(function (s) { return shown[s.key]; }).sort(function (a, b) { return shown[a.key] - shown[b.key]; });
+    return shuffle(fresh.concat(stale).slice(0, MAX_SLIDES));
+  }
+
+  function markShown(s) {
+    var all = shownList();
+    all[s.key] = Date.now();
+    Nova.prefs.set('idleShown', all);
   }
 
   function create() {
@@ -67,6 +85,7 @@ Nova.idle = (function () {
     var go = function (info) {
       if (tk !== token || !el) return;
       draw(s, info);
+      markShown(s);
       // A single slide has nothing to move on to.
       if (slides.length > 1) slideTimer = setTimeout(next, SLIDE_MS);
     };

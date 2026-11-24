@@ -178,9 +178,9 @@
        enough to go on (nothing watched, rated or in My List yet), the row is topped up with
        well-rated titles, newer ones first, so the feed is never empty. */
     picks: function (type, tag, n) {
-      var key = 'picks:' + (type || '') + ':' + (tag || '');
-      if (memo[key]) return memo[key];
       n = n || 40;
+      var key = 'picks:' + (type || '') + ':' + (tag || '') + ':' + n;
+      if (memo[key]) return memo[key];
       var t = taste(), prof = t.prof, scored = [], starters = [];
       each(type, function (it) {
         if (t.skip[it.type + ':' + it.id] || (tag && (!it.tags || it.tags.indexOf(tag) < 0))) return;

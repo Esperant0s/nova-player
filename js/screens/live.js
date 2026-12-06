@@ -101,7 +101,7 @@ Nova.router.register('live', function () {
 
   var catList = new Nova.VList(el.querySelector('.live-cats'), {
     items: cats, index: catIdx, height: 72, visible: 12, cls: 'cats',
-    render: function (c) { return Nova.el('div', 'cat-row', '<span>' + Nova.esc(c.name) + '</span><small>' + c.items.length + '</small>'); },
+    render: function (c) { return Nova.el('div', 'cat-row', '<span>' + Nova.esc(Nova.catName(c.name)) + '</span><small>' + c.items.length + '</small>'); },
     onClick: function (i) { Nova.menu.blur(); zone = 'cats'; catList.index = i; catList.render(); pickCatSoon.cancel(); pickCat(); mark(); },
     onMove: function () { pickCatSoon(); }
   });

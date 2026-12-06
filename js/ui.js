@@ -148,7 +148,7 @@ Nova.Chips.prototype = {
     items.forEach(function (c, i) { if (c.id === self.value) self.index = i; });
     if (items[this.index] && items[this.index].id !== this.value) this.value = items[this.index].id;
     this.list.innerHTML = items.map(function (c, i) {
-      return '<div class="chip" data-i="' + i + '">' + Nova.esc(c.label) + (c.id !== 'all' ? '<small>' + c.count + '</small>' : '') + '</div>';
+      return '<div class="chip" data-i="' + i + '">' + Nova.esc(c.label) + '</div>';
     }).join('');
     this.render();
   },
@@ -204,6 +204,34 @@ Nova.Backdrop = function (container) {
   this.el = container;
   this.key = null;
 };
+/* A soft, dark wash of the poster's colours behind it. A live CSS blur over a 1420x800 area is one
+   of the slowest things a TV can draw, so the poster is shrunk to a few pixels once and the
+   browser stretches that: it looks like a heavy blur and costs almost nothing. Drawing a
+   cross-origin image is allowed; only reading its pixels back would not be, and we never do. */
+Nova.Backdrop.soft = function (src) {
+  var c = document.createElement('canvas');
+  c.className = 'bd-blur';
+  c.width = 16; c.height = 9;
+  var img = new Image();
+  img.onload = function () {
+    try {
+      // Two steps (64x36, then 16x9) average the colours instead of picking a few pixels.
+      var mid = document.createElement('canvas');
+      mid.width = 64; mid.height = 36;
+      var w = img.naturalWidth, h = img.naturalHeight, sh = w * 9 / 16;
+      var m = mid.getContext('2d');
+      m.drawImage(img, 0, Math.max(0, (h - sh) / 2), w, Math.min(h, sh), 0, 0, 64, 36);
+      var ctx = c.getContext('2d');
+      ctx.drawImage(mid, 0, 0, 16, 9);
+      ctx.fillStyle = 'rgba(0,0,0,0.55)';
+      ctx.fillRect(0, 0, 16, 9);
+      c.classList.add('loaded');
+    } catch (e) { /* leaves the plain background */ }
+  };
+  img.src = src;
+  return c;
+};
+
 Nova.Backdrop.prototype = {
   clear: function () { this.key = null; this._swap(null); },
   show: function (src, mode) {
@@ -214,10 +242,7 @@ Nova.Backdrop.prototype = {
     var self = this, layer = Nova.el('div', 'bd-layer bd-' + mode), main = new Image();
     main.className = 'bd-main';
     if (mode === 'poster') {
-      var blur = new Image();
-      blur.className = 'bd-blur';
-      blur.src = src;
-      layer.appendChild(blur);
+      layer.appendChild(Nova.Backdrop.soft(src));
       main.src = Nova.hiResPoster(src);
       // Fall back to the provider's own copy if TMDB doesn't have it.
       main.onerror = function () { if (main.src !== src) main.src = src; else self._drop(layer); };

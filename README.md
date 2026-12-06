@@ -4,7 +4,7 @@ A Netflix-style IPTV player for Samsung smart TVs (Tizen). Supports Xtream Codes
 
 ## What's in it
 
-- **Netflix-style browsing**: the billboard at the top shows details for whatever is focused. Below it are rows for Continue Watching, My List, Top Picks for You, Recently Added and every category.
+- **Netflix-style browsing**: the billboard at the top shows details for whatever is focused; its big picture changes once focus rests for a moment, so moving along a row stays smooth. Home keeps to about nine rows: Continue Watching, My List, Top Picks for You, one Because You Watched row, Recently Added Movies, New in Series, Favourite Channels and the two categories you watch most. Movies and Series have every category. Category names are tidied for display: "EN | MARVEL COLLECTION 4K" shows as "Marvel Collection".
 - **Background art from TMDB** ([js/artwork.js](js/artwork.js)): many providers send no wide backdrop for most movies, which leaves a small poster where the big picture should be. With a free TMDB API key in **Settings → Background art**, Nova fetches the full-size backdrop from TMDB instead. Movies are looked up by the TMDB id most Xtream providers include. Series and other titles are searched by name and year, and only an exact title match is used, so a sequel's picture never lands on the original. Each title is looked up once and remembered on the device. The TV loads the 1280-pixel-wide version (originals are often 4K and slow to decode); a computer loads the original. To get a key, sign up at themoviedb.org and open Settings → API. Either the API key or the Read Access Token works. To skip typing it on the TV, put it in `js/local-config.js` (not in git) as `Nova.localConfig = { tmdbKey: '…' };` and it is built into the app by `tv-update.sh`.
 - **Suggestions and ratings** ([js/recommend.js](js/recommend.js)):
   - Each movie and series page has a 1–5 star rating at the end of its button row. Press Right past My List, or press 1–5 on the remote (0 removes the rating).
@@ -52,7 +52,7 @@ On a computer keyboard: Backspace or Esc = Back, Space = Play/Pause, PageUp/Page
 With a mouse:
 - **Everything is clickable:** posters, menus, buttons, channels and the search keyboard.
 - **Rows:** the scroll wheel moves between rows, and hovering a row shows arrows that page through it.
-- **Back:** the ← button at the top left, or your mouse's back button.
+- **Back:** the ← button at the top left (it appears once the mouse moves and hides at the next remote key), or your mouse's back button.
 - **Player:** moving the mouse shows the controls. Click the picture to pause, hover the progress bar to preview a frame, click it to jump, and double-click for full screen.
 
 ## Try it on your computer

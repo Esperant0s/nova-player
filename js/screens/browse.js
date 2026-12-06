@@ -9,7 +9,13 @@ Nova.Billboard = function (root) {
   this.meta = root.querySelector('.bb-meta');
   this.plot = root.querySelector('.bb-plot');
   this.bd = new Nova.Backdrop(this.bg);
+  this.item = null;
+  this.artTimer = null;
 };
+
+// The text follows focus at once; the big picture waits until focus rests this long, so moving
+// along a row doesn't decode and cross-fade a full-screen image every few steps.
+Nova.Billboard.ART_DELAY = 450;
 
 /* Picks the background art: a real backdrop when there is one (the provider's, or one found on
    TMDB earlier), otherwise the uncropped poster (or channel logo). Movies only get their backdrop
@@ -50,8 +56,20 @@ Nova.Billboard.prototype = {
     this.title.classList.toggle('long', item.name.length > 28);
     this.meta.innerHTML = Nova.Billboard.meta(item, info);
     this.plot.textContent = (extra && extra.plot) || (info && info.plot) || item.plot || '';
-    Nova.Billboard.art(this.bd, item, info);
-  }
+    var self = this;
+    this.info = info;
+    if (item !== this.item) {
+      this.item = item;
+      clearTimeout(this.artTimer);
+      // The first picture on a screen shows straight away.
+      var wait = this.bd.key ? Nova.Billboard.ART_DELAY : 0;
+      this.artTimer = setTimeout(function () { self.artTimer = null; Nova.Billboard.art(self.bd, self.item, self.info); }, wait);
+    } else if (!this.artTimer) {
+      // More info arrived for the title already showing (a backdrop, say).
+      Nova.Billboard.art(this.bd, item, info);
+    }
+  },
+  destroy: function () { clearTimeout(this.artTimer); }
 };
 
 // Builds a "Continue Watching" row from saved progress.
@@ -94,8 +112,27 @@ Nova.router.register('browse', function (params) {
 
   function catRows(type, max) {
     return lib[type].cats.slice(0, max || 1000).map(function (c) {
-      return { title: c.name, shape: type === 'live' ? 'landscape' : 'portrait', items: c.items, count: true };
+      return { title: Nova.catName(c.name), shape: type === 'live' ? 'landscape' : 'portrait', items: c.items };
     });
+  }
+
+  // The categories the viewer watches most (from watch history), for the end of Home.
+  // With no history yet, the first movie and series categories stand in.
+  function watchedCats(n) {
+    var score = {}, hist = Nova.history._load(), k;
+    for (k in hist) {
+      var it = api.get(hist[k].type, hist[k].id);
+      if (it && it.cat && (it.type === 'movie' || it.type === 'series')) score[it.type + ':' + it.cat] = (score[it.type + ':' + it.cat] || 0) + 1;
+    }
+    var all = [];
+    ['movie', 'series'].forEach(function (type) {
+      lib[type].cats.forEach(function (c, i) {
+        if (c.items.length) all.push({ key: type + ':' + c.id, s: score[type + ':' + c.id] || 0, i: i, row: { title: Nova.catName(c.name), shape: 'portrait', items: c.items } });
+      });
+    });
+    var watched = all.filter(function (c) { return c.s > 0; }).sort(function (a, b) { return b.s - a.s || a.i - b.i; });
+    if (!watched.length) watched = all.filter(function (c) { return c.i === 0; });
+    return watched.slice(0, n).map(function (c) { return c.row; });
   }
 
   function liveOpts(it) { return { img: it.img, label: it.num + '  ' + it.name }; }
@@ -104,21 +141,16 @@ Nova.router.register('browse', function (params) {
     lib = api.lib;
     var rows = [];
     if (section === 'home') {
-      var because = Nova.recommend.becauseRows(2);
+      // Home is for picks, not the catalogue: about nine rows. Every category stays on Movies and Series.
+      var because = Nova.recommend.becauseRows(1);
       rows.push(Nova.continueRow());
       rows.push({ title: 'My List', shape: 'portrait', items: favItems('movie').concat(favItems('series')) });
-      rows.push({ title: 'Favourite Channels', shape: 'landscape', items: favItems('live'), opts: liveOpts });
-      // The suggestions feed comes right before the new arrivals.
       rows.push({ title: 'Top Picks for You', shape: 'portrait', items: Nova.recommend.picks() });
-      rows.push({ title: 'Recently Added Movies', shape: 'portrait', items: api.recent('movie') });
       if (because[0]) rows.push(because[0]);
+      rows.push({ title: 'Recently Added Movies', shape: 'portrait', items: api.recent('movie') });
       rows.push({ title: 'New in Series', shape: 'portrait', items: api.recent('series') });
-      if (because[1]) rows.push(because[1]);
-      var mc = catRows('movie', 8), sc = catRows('series', 8);
-      for (var i = 0; i < Math.max(mc.length, sc.length); i++) {
-        if (mc[i]) { mc[i].title += ' · Movies'; rows.push(mc[i]); }
-        if (sc[i]) { sc[i].title += ' · Series'; rows.push(sc[i]); }
-      }
+      rows.push({ title: 'Favourite Channels', shape: 'landscape', items: favItems('live'), opts: liveOpts });
+      rows = rows.concat(watchedCats(2));
     } else if (section === 'mylist') {
       rows.push({ title: 'Movies', shape: 'portrait', items: favItems('movie') });
       rows.push({ title: 'Series', shape: 'portrait', items: favItems('series') });
@@ -174,21 +206,17 @@ Nova.router.register('browse', function (params) {
     chips.focus();
   }
 
+  // Sorting progress for Asian movies is shown in Settings, not over the page.
   function updateChips() {
-    if (!chips) return;
-    chips.setItems(Nova.regions.chips(section));
-    var s = Nova.regions.scanState();
-    chips.setNote(section !== 'movie' ? '' :
-      s.waiting ? 'Provider is busy, sorting Asian movies resumes shortly…' :
-      s.running ? 'Sorting Asian movies by country… ' + s.done + ' / ' + s.total : '');
+    if (chips) chips.setItems(Nova.regions.chips(section));
   }
   updateChips();
 
   function showFocused() {
     var it = rows.current();
     if (!it) return;
-    var row = rows.rows[rows.row];
-    var extra = { kicker: row.title };
+    // No kicker here: it would only repeat the row title just below.
+    var extra = null;
     bb.set(it, null, extra);
     clearTimeout(infoTimer);
     if (it.type === 'live') {
@@ -258,6 +286,7 @@ Nova.router.register('browse', function (params) {
       Nova.bus.off('regions', onRegions);
       clearTimeout(infoTimer);
       showFocusedSoon.cancel();
+      bb.destroy();
       if (chips) chips.applySoon.cancel();
     },
     onKey: function (act) {

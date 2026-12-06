@@ -67,6 +67,16 @@ Then open http://localhost:8080 and choose **Try the demo**, or sign in with you
 
 Firefox plays MKV movies without sound, so in Firefox the dev server repackages them as MP4 on the fly. This needs [ffmpeg](https://ffmpeg.org) installed. Nothing is re-encoded, so it starts right away. Each skip or jump restarts the stream from the new position.
 
+### Your own library in the browser TV emulator
+
+`tools/library-snapshot.js` saves a copy of your provider library for the browser TV emulator: categories, titles, plots, episode lists and small posters (smaller and many more if [ffmpeg](https://ffmpeg.org) is installed). It asks for your login in the terminal and uses it only to read the library. The file it writes, `nova-library.json`, holds no server address, login or stream links. Git ignores it.
+
+```bash
+node tools/library-snapshot.js
+```
+
+In the emulator, choose **Load library file…** and pick `nova-library.json`. It is kept in that browser only. Run the command again whenever you want a fresh copy.
+
 ## Install on your Samsung TV
 
 1. **Install Tizen Studio** from developer.samsung.com/smarttv. In its Package Manager, add *Samsung TV Extensions* and *Samsung Certificate Extension*.

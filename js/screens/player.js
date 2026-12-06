@@ -71,7 +71,9 @@ Nova.router.register('player', function (params) {
       if (id !== opens || exiting) return;
       viaCache = link !== url;
       engine.setAspect(aspect);
-      engine.open(link, { live: live, startAt: startAt || 0 });
+      engine.open(link, { live: live, startAt: startAt || 0, prepare: viaCache ? function (sec, dur) {
+        return Nova.homeCache.prefetch(link, sec, dur || (ep && ep.duration) || item.duration || 0);
+      } : null });
       if (rate !== 1) engine.setRate(rate);
     };
     if (!Nova.homeCache.enabled()) start(url);

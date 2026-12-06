@@ -11,6 +11,13 @@ NODE="$(command -v node || true)"
 MAJOR="$("$NODE" -p 'process.versions.node.split(".")[0]')"
 [ "$MAJOR" -ge 18 ] || { echo "Node.js 18 or newer is needed (this is $("$NODE" -v))."; exit 1; }
 
+# ffprobe (part of ffmpeg) finds the exact spot in a movie before a far seek. Without it the cache
+# estimates the spot, which is often off and makes far seeks slower.
+if ! command -v ffprobe > /dev/null; then
+  echo "Installing ffmpeg, which the cache uses to find the exact spot for far seeks…"
+  sudo apt-get install -y ffmpeg > /dev/null || echo "Couldn't install ffmpeg. Far seeks will be slower until you run: sudo apt install -y ffmpeg"
+fi
+
 sudo tee /etc/systemd/system/nova-cache.service > /dev/null <<UNIT
 [Unit]
 Description=Nova Player home cache

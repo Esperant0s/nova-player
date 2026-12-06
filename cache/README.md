@@ -5,7 +5,8 @@ Makes skipping and scrubbing in movies and episodes close to instant. It runs on
 Without it, every seek on the TV starts a new request to the provider, which then has to redirect, check the account and start sending from the new spot. That often takes a few seconds. With the cache, the TV plays through the computer at home. The computer downloads the whole movie ahead of where you are watching, so a jump into any part it already has is answered from its disk in a fraction of a second.
 
 - **What's fast:** anything that has already downloaded. Downloads usually run several times faster than the movie plays, so after a few minutes of watching most of it is there.
-- **What isn't:** a jump far ahead of the download in the first minutes. That jump moves the download to the new spot, and takes about as long as it does today.
+- **Far jumps:** a jump past what has downloaded moves the download to the new spot. That waits for the provider, usually a second or two. Before the TV seeks there, it asks the cache to fetch the first seconds at that spot. The TV shows that it's loading, and you can keep pressing keys meanwhile. Without this, the TV's player would freeze the whole app until the data arrived.
+- **ffmpeg:** the cache uses `ffprobe` (part of ffmpeg) to find the exact spot in the file for a far jump. `install.sh` installs it. Without it the spot is estimated from the average bitrate, which is often off, so far jumps are slower.
 - **One connection:** only one file downloads at a time, over one connection to your provider. Playing a live channel or leaving the player tells the cache to stop, so the account's connection is free again. If the TV stops asking for a minute, the cache stops on its own.
 - **Disk:** downloaded files are kept for when you come back to them. When the cache reaches its limit (100 GB unless you change it), the files watched longest ago are deleted first.
 - **Live TV** always plays straight from the provider.
@@ -13,7 +14,7 @@ Without it, every seek on the TV starts a new request to the provider, which the
 
 ## Set it up
 
-You need Linux with systemd (for example Ubuntu Server) and Node.js 18 or newer.
+You need Linux with systemd (for example Ubuntu Server), Node.js 18 or newer, and ffmpeg (`install.sh` installs it if it's missing).
 
 1. Give the computer a fixed address on your home network. In your router's settings this is usually called a DHCP reservation. Without it the address can change, and the TV loses the cache.
 2. Copy this `cache` folder to the computer, for example to `~/nova-cache/app`:

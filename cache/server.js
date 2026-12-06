@@ -21,6 +21,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
+const { execFile } = require('child_process');
 
 const PORT = Number(process.env.PORT) || 8090;
 const DIR = process.env.CACHE_DIR || path.join(os.homedir(), 'nova-cache', 'data');
@@ -60,6 +61,13 @@ function heldUntil(list, pos) {
 function nextHeld(list, pos, size) {
   for (const [a] of list) if (a > pos) return a;
   return size;
+}
+// Where a download from pos should stop: at the next held range, skipping over small ones (a new
+// request costs the provider's answer time, often more than downloading a few MB again).
+function pieceEnd(list, pos, size) {
+  let end = nextHeld(list, pos, size);
+  while (end < size && heldUntil(list, end) - end < 4 * 1024 * 1024) end = nextHeld(list, heldUntil(list, end), size);
+  return end;
 }
 // First byte at or after pos that isn't held, or null.
 function firstGap(list, pos, size) {
@@ -117,9 +125,11 @@ class Entry {
     });
   }
 
-  /* A TV request needs byte pos. Start the download there, unless it is already running just
-     before pos, in which case the data is moments away. */
-  want(pos) {
+  /* A request (reader) needs byte pos. Start the download there, unless it is already running
+     just before pos, in which case the data is moments away. While a newer request is open, an
+     older one waits instead: players often keep an older connection open while reading
+     elsewhere, and serving both in turns would restart the provider download over and over. */
+  want(pos, reader) {
     this.lastUsed = Date.now();
     if (this.size != null && pos >= this.size) return;
     if (heldUntil(this.have, pos) > pos) return;
@@ -127,16 +137,25 @@ class Entry {
       if (active) active.stop('another title started');
       active = this;
     }
+    // Players often step back a little after the first read at a new spot (a seek lands just past
+    // the keyframe or cluster start it needs), so a new download starts a little earlier, from
+    // where the data before pos stops being held. That saves a second request to the provider.
+    const back = firstGap(this.have, Math.max(0, pos - 512 * 1024), this.size || Infinity);
+    const from = back != null && back < pos ? back : pos;
     const dl = this.dl;
     if (dl && !dl.stopped) {
       // Without range support a jump would only start the file over: wait for the download instead.
       if (this.noRange) return;
-      if (dl.pos <= pos && pos <= dl.pos + NEAR && (dl.end == null || pos < dl.end)) return;
-      dl.jump = pos;
+      // A jump that is still on its way counts as where the download is.
+      const at = dl.jump != null ? dl.jump : dl.pos;
+      if (at <= pos && pos <= at + NEAR && (dl.jump != null || dl.end == null || pos < dl.end)) return;
+      for (const r of this.readers) if (r !== reader && (!reader || r.at > reader.at)) return;
+      dl.jump = from;
+      dl.jumpAt = Date.now();
       if (dl.ctrl) dl.ctrl.abort();
       return;
     }
-    this.dl = { pos, jump: null, ctrl: null, stopped: false, end: null };
+    this.dl = { pos: from, jump: null, ctrl: null, stopped: false, end: null };
     this.run(this.dl);
   }
 
@@ -168,7 +187,7 @@ class Entry {
         if (p == null) break;
         dl.pos = p;
       }
-      dl.end = this.size != null ? nextHeld(this.have, dl.pos, this.size) : null;
+      dl.end = this.size != null ? pieceEnd(this.have, dl.pos, this.size) : null;
       const ctrl = dl.ctrl = new AbortController();
       try {
         const range = 'bytes=' + dl.pos + '-' + (dl.end != null && dl.end < this.size ? dl.end - 1 : '');
@@ -193,8 +212,9 @@ class Entry {
           dl.end = this.size;
         }
         if (this.size == null) throw new Error('provider sent no file size');
-        if (dl.end == null) dl.end = nextHeld(this.have, dl.pos, this.size);
-        log('download', this.label, 'from', mb(dl.pos), 'of', mb(this.size));
+        if (dl.end == null) dl.end = pieceEnd(this.have, dl.pos, this.size);
+        log('download', this.label, 'from', mb(dl.pos), 'of', mb(this.size) + (dl.jumpAt ? ', provider answered in ' + (Date.now() - dl.jumpAt) + ' ms' : ''));
+        dl.jumpAt = null;
         fails = 0;
         for await (const chunk of res.body) {
           if (dl.stopped || dl.jump != null) break;
@@ -216,13 +236,16 @@ class Entry {
         fails++;
         // A remembered redirect target may have expired: go through the original link again.
         this.src = this.url;
-        log('download problem', this.label + ':', e.message, '(try ' + fails + ')');
+        const why = e.cause && (e.cause.code || e.cause.message);
+        log('download problem', this.label + ':', e.message + (why ? ' (' + why + ')' : ''), 'at', mb(dl.pos) + ', try ' + fails);
         if (fails >= 6 || e.status === 404 || e.status === 403 && fails >= 3) {
           this.error = e.message;
           this.wake();
           break;
         }
-        await sleep(Math.min(1000 * fails, 5000));
+        // The first retry comes quickly: after a jump the provider often still counts the connection
+        // that was just closed, for a moment.
+        await sleep(fails === 1 ? 300 : Math.min(1000 * (fails - 1), 5000));
       }
     }
     dl.stopped = true;
@@ -308,7 +331,7 @@ async function serveVideo(req, res, url) {
   try {
     // The size is needed for the answer's headers. A suffix range ("the last n bytes") needs it first.
     if (e.size == null) {
-      e.want(m && !m[1] ? 0 : reader.need);
+      e.want(m && !m[1] ? 0 : reader.need, reader);
       const until = Date.now() + WAIT_MS;
       while (e.size == null && !e.error && !closed && Date.now() < until) await e.wait(until - Date.now());
       if (e.size == null) { if (!closed) { res.writeHead(e.error ? 502 : 504); res.end(e.error || 'timed out'); } return; }
@@ -341,7 +364,7 @@ async function serveVideo(req, res, url) {
       if (e.error) break;
       if (stalledSince == null) stalledSince = Date.now();
       else if (Date.now() - stalledSince > WAIT_MS) break;
-      e.want(reader.need);
+      e.want(reader.need, reader);
       await e.wait(2000);
     }
     res.end();
@@ -350,6 +373,68 @@ async function serveVideo(req, res, url) {
     e.readers.delete(reader);
     e.lastUsed = Date.now();
   }
+}
+
+/* ---------- getting a far spot ready before the TV seeks there ---------- */
+
+/* On the TV a seek blocks the whole app until the player has data at the new spot. So before a
+   seek the app calls /prefetch?u=<link>&t=<seconds>&d=<duration>, and seeks once this answers:
+   the data is then on this computer and the seek is quick, while the app stays responsive
+   meanwhile. ffprobe (from ffmpeg) finds the exact byte the player will start reading at, using
+   the file's own index, through this cache so the index is only downloaded once. Without ffprobe
+   the spot is estimated from the average bitrate, which can be off by a few percent. */
+let probeOk = null;
+function hasProbe() {
+  if (probeOk != null) return Promise.resolve(probeOk);
+  return new Promise((r) => execFile('ffprobe', ['-version'], { timeout: 5000 }, (err) => {
+    probeOk = !err;
+    if (!probeOk) log('ffprobe not found: far seeks use an estimate. Install it with: sudo apt install -y ffmpeg');
+    r(probeOk);
+  }));
+}
+
+function keyframeByte(url, t) {
+  const ext = (VIDEO_EXT.exec(new URL(url).pathname) || [''])[0];
+  const local = 'http://127.0.0.1:' + PORT + '/v/probe' + ext + '?u=' + encodeURIComponent(url);
+  return new Promise((r) => execFile('ffprobe', ['-v', 'error', '-read_intervals', t.toFixed(2) + '%+#1', '-select_streams', 'v:0',
+    '-show_entries', 'packet=pos', '-of', 'csv=p=0', local], { timeout: 15000 }, (err, out) => {
+    const pos = parseInt(String(out || '').trim().split(/\s+/)[0], 10);
+    r(!err && pos >= 0 ? pos : null);
+  }));
+}
+
+async function prefetch(req, res, url, t, d, waitMs) {
+  const t0 = Date.now();
+  const e = entryFor(url);
+  let closed = false;
+  res.on('close', () => { closed = true; });
+  const reply = (o) => { if (!closed) { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(o)); } };
+  const until = t0 + waitMs;
+  if (e.size == null) {
+    e.want(0);
+    while (e.size == null && !e.error && !closed && Date.now() < until) await e.wait(until - Date.now());
+    if (e.size == null) return reply({ ready: false });
+  }
+  let pos = null, how = 'estimate';
+  if (await hasProbe()) { pos = await keyframeByte(url, t); if (pos != null) how = 'index'; }
+  if (pos == null && d > 0) pos = Math.floor(e.size * Math.min(1, t / d));
+  if (pos == null) return reply({ ready: false });
+  // About 5 s of video at the average bitrate: the player's 4 s start buffer, with a little room.
+  const end = Math.min(e.size, pos + Math.ceil((d > 0 ? e.size / d : 1e6) * 5) + 262144);
+  const reader = { need: pos, at: Date.now() };
+  e.readers.add(reader);
+  try {
+    while (!closed && !e.error && Date.now() < until) {
+      const h = heldUntil(e.have, pos);
+      if (h >= end) break;
+      reader.need = h > pos ? h : pos;
+      e.want(reader.need, reader);
+      await e.wait(500);
+    }
+  } finally { e.readers.delete(reader); }
+  const ready = heldUntil(e.have, pos) >= end;
+  log('prefetch', e.label, 'at', Math.round(t) + ' s (' + how + '):', ready ? 'ready' : 'not ready', 'in', (Date.now() - t0) + ' ms');
+  reply({ ready, how, ms: Date.now() - t0 });
 }
 
 function stopAll(why) { for (const e of entries.values()) e.stop(why); active = null; }
@@ -366,12 +451,21 @@ const server = http.createServer((req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
   if (u.pathname === '/health') {
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    return res.end(JSON.stringify({ ok: true, app: 'nova-cache', version: 1, downloading: active && active.dl && !active.dl.stopped ? active.label : null }));
+    return res.end(JSON.stringify({ ok: true, app: 'nova-cache', version: 2, downloading: active && active.dl && !active.dl.stopped ? active.label : null }));
   }
   if (u.pathname === '/stop') {
     stopAll('asked by the TV');
     res.writeHead(200, { 'Content-Type': 'application/json' });
     return res.end('{"ok":true}');
+  }
+  if (u.pathname === '/prefetch') {
+    const target = checkTarget(u.searchParams.get('u'));
+    if (!target) { res.writeHead(400); return res.end('not a video link'); }
+    const wait = Math.min(Number(u.searchParams.get('wait')) || 20000, 60000);
+    return prefetch(req, res, target, Number(u.searchParams.get('t')) || 0, Number(u.searchParams.get('d')) || 0, wait).catch((err) => {
+      log('error', err.message);
+      if (!res.headersSent) { res.writeHead(500); res.end(); }
+    });
   }
   if (u.pathname.startsWith('/v/') && (req.method === 'GET' || req.method === 'HEAD')) {
     const target = checkTarget(u.searchParams.get('u'));

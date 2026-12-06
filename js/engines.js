@@ -62,6 +62,8 @@
     this.close(true);
     this.cur = opts.startAt || 0;
     this.dur = 0;
+    // prepare(sec) -> Promise: gets a far spot ready before a seek there (the home cache does).
+    this.prepare = opts.prepare || null;
     this.textOn = false;
     this.paused = false;
     this.started = false;
@@ -71,7 +73,7 @@
       av.setDisplayRect(0, 0, 1920, 1080);
       this.setAspect(this.aspect);
       av.setListener({
-        onbufferingstart: function () { if (tk === self.token) { self.buffering = true; self.emit('state', 'buffering'); } },
+        onbufferingstart: function () { if (tk === self.token) { self.buffering = true; self.ownBuffering = false; self.emit('state', 'buffering'); } },
         onbufferingcomplete: function () {
           if (tk !== self.token) return;
           self.buffering = false;
@@ -106,7 +108,11 @@
           self.emit('state', self.paused ? 'paused' : 'playing');
           self.emit('tracks');
         };
-        if (opts.startAt > 0) av.seekTo(Math.floor(opts.startAt * 1000), go, go); else go();
+        if (!(opts.startAt > 0)) return go();
+        self.ready(opts.startAt, tk).then(function () {
+          if (tk !== self.token) return;
+          try { av.seekTo(Math.floor(opts.startAt * 1000), go, go); } catch (e) { go(); }
+        });
       }, function (e) { if (tk === self.token) self.emit('error', String(e && e.name || e)); });
     } catch (e) {
       this.emit('error', e.message || String(e));
@@ -147,6 +153,15 @@
     clearTimeout(this.seekTimer);
     this.seekTimer = setTimeout(function () { self.runSeek(tk); }, 250);
   };
+  /* A seek blocks the page until AVPlay has data at the new spot, which for a far jump can take
+     seconds. With the home cache, the spot is fetched first (the app stays responsive and shows
+     it is loading), and the seek itself only reads from the computer at home. */
+  AVEngine.prototype.ready = function (sec, tk) {
+    if (!this.prepare) return Promise.resolve();
+    var self = this;
+    if (!this.buffering) { this.buffering = this.ownBuffering = true; this.emit('state', 'buffering'); }
+    return this.prepare(sec, this.duration());
+  };
   AVEngine.prototype.runSeek = function (tk) {
     var self = this, sec = this.pendingSeek;
     if (tk !== this.token || sec == null) return;
@@ -161,8 +176,19 @@
       }
       self.seeking = false;
       self.sync();
+      // The "loading" shown while the spot was fetched: AVPlay may need no buffering of its own
+      // after the seek, and then never reports an end to it.
+      if (self.ownBuffering) {
+        self.ownBuffering = self.buffering = false;
+        self.emit('state', self.paused ? 'paused' : 'playing');
+      }
     };
-    try { this.av.seekTo(Math.floor(sec * 1000), done, done); } catch (e) { done(); }
+    this.ready(sec, tk).then(function () {
+      if (tk !== self.token) return;
+      // Newer presses arrived while the spot was being fetched: go for the newest instead.
+      if (self.pendingSeek != null) { self.inSeek = false; return self.runSeek(tk); }
+      try { self.av.seekTo(Math.floor(sec * 1000), done, done); } catch (e) { done(); }
+    });
   };
   AVEngine.prototype.time = function () { return this.cur; };
   // getDuration() is a call into the platform; the player asks several times a second.

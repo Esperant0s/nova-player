@@ -69,13 +69,20 @@ Nova.homeCache = (function () {
       });
     },
 
-    // A stream through the cache failed: play straight from the provider for the next minute. The
-    // cache is told to let go of the provider first, in case it is still downloading.
-    failed: function () {
-      okUntil = 0;
-      if (Date.now() >= downUntil) get('/stop', 1000).catch(function () {});
-      holding = false;
-      downUntil = Date.now() + 60000;
+    // A stream through the cache failed. The retry checks the cache again: while it answers, the
+    // problem was the provider's and the cache keeps serving; when it doesn't, the retry plays
+    // straight from the provider.
+    failed: function () { okUntil = 0; },
+
+    /* Before a seek on the TV, which blocks the app until the player has data there: asks the cache
+       to get the spot ready, and resolves once it has (or after 25 s). Never rejects. */
+    prefetch: function (link, sec, dur) {
+      var root = base();
+      if (!root || link.indexOf(root + '/v/') !== 0) return Promise.resolve();
+      var u = /[?&]u=([^&]+)/.exec(link);
+      if (!u) return Promise.resolve();
+      return get('/prefetch?u=' + u[1] + '&t=' + Math.floor(sec) + '&d=' + Math.floor(dur || 0) + '&wait=20000', 25000)
+        .catch(function () {});
     },
 
     /* Frees the account's connection to the provider, which the cache holds while it downloads.

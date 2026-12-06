@@ -145,7 +145,7 @@
     this.seeking = true;
     if (this.inSeek) return;
     clearTimeout(this.seekTimer);
-    this.seekTimer = setTimeout(function () { self.runSeek(tk); }, 400);
+    this.seekTimer = setTimeout(function () { self.runSeek(tk); }, 250);
   };
   AVEngine.prototype.runSeek = function (tk) {
     var self = this, sec = this.pendingSeek;
@@ -156,7 +156,7 @@
       if (tk !== self.token) return;
       self.inSeek = false;
       if (self.pendingSeek != null) {
-        self.seekTimer = setTimeout(function () { self.runSeek(tk); }, 400);
+        self.seekTimer = setTimeout(function () { self.runSeek(tk); }, 250);
         return;
       }
       self.seeking = false;

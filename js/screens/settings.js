@@ -31,6 +31,8 @@ Nova.router.register('settings', function () {
         Nova.api.refresh().then(function (ok) { if (ok) Nova.ui.toast('Library is up to date'); });
       } },
       { icon: 'live', label: 'Live stream format', value: label('liveFormat', LIVE_FMT, 'auto'), sub: 'Try HLS if channels fail to start', fn: cycle('liveFormat', LIVE_FMT, 'auto') },
+      { icon: 'home', label: 'Home cache', value: Nova.homeCache.address() || 'Off',
+        sub: 'Near-instant seeking through a computer at home', fn: homeCache },
       { icon: 'subtitles', label: 'Subtitle size', value: label('subSize', SUB_SIZE, 'm'), fn: function () { cycle('subSize', SUB_SIZE, 'm')(); Nova.applySubSize(); } },
       { icon: 'movie', label: 'Background art', value: Nova.artwork.enabled() ? 'TMDB' : 'Off',
         sub: 'Wide pictures from TMDB for titles your provider has none for', fn: artworkKey },
@@ -50,6 +52,26 @@ Nova.router.register('settings', function () {
           { label: 'Sign out', fn: function () { Nova.api.logout().then(function () { Nova.router.root('login'); }); } }, { label: 'Cancel' }] });
       } }
     ];
+  }
+
+  function homeCache() {
+    Nova.ui.prompt({
+      title: 'Home cache',
+      text: 'Movies and episodes play through the Nova cache on a computer at home, which downloads ahead so skipping is near-instant. Type that computer’s address, like 192.168.1.50. Live TV always plays straight from your provider.',
+      label: 'Address', value: Nova.homeCache.address(), placeholder: '192.168.1.50',
+      buttons: [
+        { label: 'Save', fn: function (a) {
+          if (!a) return;
+          Nova.ui.toast('Looking for the cache…');
+          Nova.homeCache.setAddress(a).then(function (ok) {
+            Nova.ui.toast(ok ? 'Home cache is on' : 'No cache answered at ' + a + '. Check that the computer is on and the address is right.', ok ? 2500 : 6000);
+            render();
+          });
+        } },
+        { label: 'Turn off', fn: function () { Nova.homeCache.setAddress(''); Nova.ui.toast('Home cache is off'); render(); } },
+        { label: 'Cancel' }
+      ]
+    });
   }
 
   function artworkKey() {

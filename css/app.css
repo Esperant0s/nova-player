@@ -381,8 +381,8 @@ body:not(.playing) #video-layer { visibility: hidden; }
 /* ---------- Settings ---------- */
 
 .page-title { display: none; }
-.set-list { position: absolute; left: 120px; top: 160px; width: 1240px; }
-.set-item { height: 76px; margin-bottom: 6px; padding: 0 32px; border-radius: 14px; background: #17171d; display: flex; align-items: center; }
+.set-list { position: absolute; left: 120px; top: 150px; width: 1240px; }
+.set-item { height: 72px; margin-bottom: 6px; padding: 0 32px; border-radius: 14px; background: #17171d; display: flex; align-items: center; }
 .set-item .ico { font-size: 36px; margin-right: 28px; color: var(--muted); }
 .set-text { flex: 1; }
 .set-text b { display: block; font-size: 28px; }
@@ -390,7 +390,8 @@ body:not(.playing) #video-layer { visibility: hidden; }
 .set-val { font-size: 24px; color: var(--muted); font-weight: 600; }
 .set-item.focused { background: #fff; color: #000; }
 .set-item.focused .ico, .set-item.focused small, .set-item.focused .set-val { color: #444; }
-.set-foot { position: absolute; left: 120px; bottom: 26px; font-size: 18px; line-height: 1.5; color: var(--muted); }
+/* Beside the list, so a longer list never runs into it. */
+.set-foot { position: absolute; left: 1420px; width: 380px; bottom: 40px; font-size: 18px; line-height: 1.5; color: var(--muted); }
 
 /* ---------- Login & splash ---------- */
 

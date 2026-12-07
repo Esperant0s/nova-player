@@ -55,19 +55,30 @@ Nova.router.register('player', function (params) {
 
   /* ---------- opening streams ---------- */
 
+  // Movies and episodes play through the home cache when one is set up (js/homecache.js). A live
+  // channel first asks the cache to let go of the provider connection, which it may be holding.
+  var viaCache = false;
   function open(startAt) {
-    var url = Nova.api.streamUrl(item, ep);
-    opens++;
+    var url = Nova.api.streamUrl(item, ep), id = ++opens;
     nextDismissed = false;
     nextShown = false;
     $('.p-next').classList.remove('show');
     setSub('');
     tracks = { audio: [], text: [], quality: [], cur: {} };
     setState('buffering');
-    engine.setAspect(aspect);
-    engine.open(url, { live: live, startAt: startAt || 0 });
-    if (rate !== 1) engine.setRate(rate);
     renderTitles();
+    var start = function (link) {
+      if (id !== opens || exiting) return;
+      viaCache = link !== url;
+      engine.setAspect(aspect);
+      engine.open(link, { live: live, startAt: startAt || 0, prepare: viaCache ? function (sec, dur) {
+        return Nova.homeCache.prefetch(link, sec, dur || (ep && ep.duration) || item.duration || 0);
+      } : null });
+      if (rate !== 1) engine.setRate(rate);
+    };
+    if (!Nova.homeCache.enabled()) start(url);
+    else if (live) Nova.homeCache.stop().then(function () { start(url); });
+    else Nova.homeCache.link(url, false).then(start);
   }
 
   function renderTitles() {
@@ -118,6 +129,8 @@ Nova.router.register('player', function (params) {
   function onError(msg) {
     if (exiting) return;
     clearTimeout(steadyTimer);
+    // The retry plays straight from the provider in case the home cache is the problem.
+    if (viaCache) Nova.homeCache.failed();
     if (retries < 3) {
       retries++;
       showMsg('Reconnecting… (' + retries + '/3)');
@@ -495,7 +508,7 @@ Nova.router.register('player', function (params) {
     clearTimeout(followTimer);
     if (!thumbs() && engine.name !== 'AVPlay') followTimer = setTimeout(function () { if (scrub != null) engine.seek(scrubFollowed = scrub); }, 300);
     clearTimeout(scrubTimer);
-    scrubTimer = setTimeout(function () { commitScrub(); }, 1600);
+    scrubTimer = setTimeout(function () { commitScrub(); }, 800);
   }
   function endScrub() {
     clearTimeout(scrubTimer);
@@ -730,6 +743,7 @@ Nova.router.register('player', function (params) {
       exiting = true;
       saveProgress();
       engine.close();
+      if (!live) Nova.homeCache.stop();
       [hideTimer, msgTimer, subTimer, zapTimer, numTimer, scrubTimer, followTimer, retryTimer, steadyTimer].forEach(clearTimeout);
       clearInterval(clock);
       clearInterval(statsTimer);

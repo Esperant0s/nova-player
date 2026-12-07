@@ -13,9 +13,9 @@ Nova.router.register('details', function (params) {
   var art = new Nova.Backdrop(el.querySelector('.det-bg'));
   Nova.Billboard.art(art, item, Nova.api.infoNow(item));
 
-  // Zones: 'btn', 'rate', 'season', 'eps', 'back' (the on-screen back arrow) and 'menu' (side menu open).
+  // Zones: 'btn', 'rate', 'season', 'eps' and 'menu' (side menu open). The on-screen back arrow is for the mouse only.
   var info = null, zone = 'btn', btnIdx = 0, starIdx = 0, seasonIdx = 0, buttons = [], epRows = null;
-  var fromZone = 'btn', menuFrom = 'btn', backBtn = document.getElementById('backbtn');
+  var menuFrom = 'btn';
 
   function epProgress(ep) { return Nova.progress.get('ep:' + ep.id); }
 
@@ -123,14 +123,10 @@ Nova.router.register('details', function (params) {
     renderRating();
   }
 
-  // Up from the top row reaches the back arrow; Down returns to where it came from.
-  function toBack() { fromZone = zone; zone = 'back'; mark(); }
-
   // Left from the left edge opens the side menu, as on Browse; Right or Back from it returns here.
   function openMenu() { menuFrom = zone; zone = 'menu'; mark(); Nova.menu.focus(); }
 
   function mark() {
-    backBtn.classList.toggle('focused', zone === 'back');
     Array.prototype.forEach.call(el.querySelectorAll('.det-btns .btn'), function (b, i) { b.classList.toggle('focused', zone === 'btn' && i === btnIdx); });
     renderRating();
     if (isSeries) {
@@ -172,8 +168,6 @@ Nova.router.register('details', function (params) {
   return {
     el: el,
     focusIn: function () { if (zone === 'menu') { zone = menuFrom; mark(); } },
-    hide: function () { backBtn.classList.remove('focused'); },
-    destroy: function () { backBtn.classList.remove('focused'); },
     show: function (fresh) {
       if (fresh) return;
       // Returning from the player: progress has changed.
@@ -181,18 +175,15 @@ Nova.router.register('details', function (params) {
       if (isSeries && info && info.seasons.length) renderSeasons();
     },
     onKey: function (act, e) {
-      if (act === 'back' || (zone === 'back' && act === 'ok')) { Nova.router.back(); return; }
+      if (act === 'back') { Nova.router.back(); return; }
       if (act === 'yellow') { buttons[buttons.length - 1].fn(); return; }
       // Number keys rate directly: 1 to 5 stars, 0 removes the rating.
       if (act === 'digit' && e.digit <= 5) { rate(e.digit); return; }
       var hasEps = isSeries && info && info.seasons.length;
-      if (zone === 'back') {
-        if (act === 'down') { zone = fromZone; mark(); }
-        else if (act === 'left') openMenu();
-      } else if (zone === 'btn') {
+      if (zone === 'btn') {
         if (act === 'left' && btnIdx === 0) { openMenu(); return; }
         if (act === 'left') btnIdx--;
-        else if (act === 'up') { toBack(); return; }
+        else if (act === 'up') return;
         else if (act === 'right' && btnIdx < buttons.length - 1) btnIdx++;
         else if (act === 'right') { zone = 'rate'; starIdx = Math.max(0, Nova.ratings.get(item) - 1); }
         else if (act === 'down' && hasEps) zone = 'season';
@@ -202,7 +193,7 @@ Nova.router.register('details', function (params) {
         if (act === 'left' && starIdx > 0) starIdx--;
         else if (act === 'left') zone = 'btn';
         else if (act === 'right') starIdx = Math.min(4, starIdx + 1);
-        else if (act === 'up') { toBack(); return; }
+        else if (act === 'up') return;
         else if (act === 'down' && hasEps) zone = 'season';
         else if (act === 'ok') { rate(starIdx + 1); return; }
         mark();

@@ -36,8 +36,38 @@ Nova.fmtTime = function (sec) {
 Nova.fmtDuration = function (sec) {
   sec = Math.floor(sec || 0);
   if (!sec) return '';
+  // Clips under half a minute would round to "0m".
+  if (sec < 30) return sec + 's';
   var h = Math.floor(sec / 3600), m = Math.round(sec % 3600 / 60);
   return h ? h + 'h ' + m + 'm' : m + 'm';
+};
+
+/* Category names as people would write them. Providers send "EN | MARVEL COLLECTION",
+   "ACTION ▶ VOD" or "ENGLISH MOVIES 4K"; on screen that becomes "Marvel Collection", "Action"
+   and "English Movies". Only for display: region sorting still reads the provider's own name.
+   Arabic and other non-Latin names are left as they are, apart from the symbols. */
+Nova.CAT_KEEP = /^(TV|HBO|BBC|MBC|OSN|USA|UK|UAE|KSA|NBA|NFL|UFC|WWE|CNN|ESPN|DC|MCU|BEIN|DAZN|ART|AMC|FX|ABC|CBS|NBC|TNT|ITV|RTL|TRT|ATV|DMC|LBC|MTV|OTT|VIP|EPG|PPV|3D|2D|F1|DW|VOSTFR)$/;
+Nova.catName = function (name) {
+  var raw = String(name == null ? '' : name), s = raw;
+  s = s.replace(/^\s*[|\[(]?\s*[A-Za-z]{2,3}\s*[|:\]\)▶►»•\-]\s*(?=\S)/, '');         // "EN | ", "[AR] ", "FR - "
+  s = s.replace(/\b(4K|UHD|FHD|HD|SD|HEVC|H\.?26[45]|1080P|720P|VOD|VIP)\b/gi, function (t) { return /^vip$/i.test(t) ? t : ' '; });
+  s = s.replace(/\s*[|▶►»•★◆■●]+\s*/g, ' · ').replace(/_+/g, ' ');
+  s = s.replace(/\(\s*[A-Z]{2,4}\s*\)/g, ' ');                                          // provider tags like "(ANM)"
+  s = s.replace(/\(\s*\)|\[\s*\]/g, ' ').replace(/\s{2,}/g, ' ');
+  s = s.replace(/^[\s·:\-]+|[\s·:\-]+$/g, '').replace(/(\s·)+\s/g, ' · ');
+  if (!s) return raw.trim();
+  // All capitals (in Latin letters) reads as shouting: Title Case, keeping known abbreviations.
+  if (/[A-Z]{2}/.test(s) && !/[a-z]/.test(s)) {
+    var small = /^(of|and|the|in|on|for|a|an|to|by|with|from)$/;
+    s = s.split(' ').map(function (w, i) {
+      var core = w.replace(/[^A-Za-z0-9]/g, '');
+      if (Nova.CAT_KEEP.test(core) || /\d/.test(core) && core.length <= 4) return w;
+      var lw = w.toLowerCase();
+      if (i && small.test(lw)) return lw;
+      return lw.replace(/[a-z]/, function (c) { return c.toUpperCase(); });
+    }).join(' ');
+  }
+  return s;
 };
 
 Nova.fmtClock = function (d) {

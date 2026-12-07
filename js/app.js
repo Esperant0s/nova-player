@@ -37,6 +37,15 @@ Nova.app = {
     var back = document.getElementById('backbtn');
     back.innerHTML = Nova.icon('arrowLeft');
     back.addEventListener('click', function () { Nova.app.dispatch('back'); });
+    // Mouse-only controls (the round back arrows) show once the mouse moves and hide again at the
+    // next remote key, so they never clutter the screen for someone using the remote.
+    var lastX = -1, lastY = -1;
+    document.addEventListener('mousemove', function (e) {
+      if (e.screenX === lastX && e.screenY === lastY) return;   // some browsers send moves without movement
+      lastX = e.screenX; lastY = e.screenY;
+      document.body.classList.add('pointer');
+    });
+    document.addEventListener('keydown', function () { document.body.classList.remove('pointer'); }, true);
     // The "back" side button on many mice.
     document.addEventListener('mouseup', function (e) { if (e.button === 3) { e.preventDefault(); Nova.app.dispatch('back'); } });
     // Clicking anywhere outside the open side menu closes it.

@@ -24,9 +24,12 @@ Nova.router.register('settings', function () {
     var a = Nova.api.account, info = a.info || {};
     var who = a.type === 'demo' ? 'Demo library' : a.type === 'xtream' ? a.user + ' @ ' + a.server.replace(/^https?:\/\//, '') : 'M3U playlist';
     var exp = info.expires ? 'Expires ' + new Date(info.expires).toLocaleDateString() : '';
+    var scan = Nova.regions.scanState();
+    var sorting = scan.waiting ? 'Provider is busy; sorting Asian movies by country resumes shortly'
+      : scan.running ? 'Sorting Asian movies by country: ' + scan.done + ' of ' + scan.total : '';
     return [
       { icon: 'user', label: 'Account', value: who, sub: exp },
-      { icon: 'refresh', label: 'Refresh library', value: 'Fetch the latest channels, movies and series', fn: function () {
+      { icon: 'refresh', label: 'Refresh library', value: 'Fetch the latest channels, movies and series', sub: sorting, fn: function () {
         Nova.ui.toast('Refreshing library…');
         Nova.api.refresh().then(function (ok) { if (ok) Nova.ui.toast('Library is up to date'); });
       } },

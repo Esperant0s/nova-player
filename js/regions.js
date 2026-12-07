@@ -245,7 +245,7 @@ Nova.regions = (function () {
     var out = [{ title: 'Recently Added · ' + label(tag), shape: shape, items: all.slice().sort(function (a, b) { return b.added - a.added; }).slice(0, 40) }];
     lib.cats.forEach(function (c) {
       var its = c.items.filter(match);
-      if (its.length) out.push({ title: c.name, shape: shape, items: its, count: true });
+      if (its.length) out.push({ title: Nova.catName(c.name), shape: shape, items: its });
     });
     // Big mixed categories (like one "Asian" category) are easier to browse by genre.
     var byGenre = {};
@@ -260,7 +260,7 @@ Nova.regions = (function () {
     Object.keys(byGenre).sort(function (a, b) { return byGenre[b].length - byGenre[a].length; })
       .filter(function (g) { return byGenre[g].length >= 4 && byGenre[g].length < all.length; })
       .slice(0, 10)
-      .forEach(function (g) { out.push({ title: g, shape: shape, items: byGenre[g], count: true }); });
+      .forEach(function (g) { out.push({ title: g, shape: shape, items: byGenre[g] }); });
     return out;
   }
 
@@ -270,7 +270,7 @@ Nova.regions = (function () {
     var cats = [];
     lib.cats.forEach(function (c) {
       var its = c.items.filter(match);
-      if (its.length) cats.push({ id: c.id, name: c.name, items: its });
+      if (its.length) cats.push({ id: c.id, name: Nova.catName(c.name), items: its });
     });
     return [{ id: '_all_' + tag, name: 'All ' + label(tag), items: lib.items.filter(match) }].concat(cats);
   }

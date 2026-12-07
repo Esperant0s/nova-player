@@ -22,7 +22,7 @@ Nova.homeCache = (function () {
       x.open('GET', (root || base()) + path, true);
       x.timeout = timeout;
       x.onload = function () {
-        try { resolve(JSON.parse(x.responseText)); } catch (e) { reject(new Error('bad answer')); }
+        try { resolve(JSON.parse(x.responseText)); } catch (e) { var err = new Error('bad answer'); err.status = x.status; reject(err); }
       };
       x.onerror = x.ontimeout = function () { reject(new Error('unreachable')); };
       x.send();
@@ -83,7 +83,10 @@ Nova.homeCache = (function () {
       var u = /[?&]u=([^&]+)/.exec(link);
       if (!u) return Promise.resolve({ ready: true });
       return get('/prefetch?u=' + u[1] + '&t=' + Math.floor(sec) + '&d=' + Math.floor(dur || 0) + '&wait=12000', 20000)
-        .catch(function () { return null; });
+        .catch(function (e) {
+          // A cache from before /prefetch answers "not found": seek as that version did.
+          return e.status === 404 ? { ready: true } : null;
+        });
     },
 
     /* Frees the account's connection to the provider, which the cache holds while it downloads.

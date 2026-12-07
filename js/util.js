@@ -235,7 +235,8 @@ Nova.ICONS = {
   user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
   arrowLeft: '<path d="M19 12H5M12 19l-7-7 7-7"/>',
   chevL: '<path d="m15 18-6-6 6-6"/>',
-  chevR: '<path d="m9 18 6-6-6-6"/>'
+  chevR: '<path d="m9 18 6-6-6-6"/>',
+  chevD: '<path d="m6 9 6 6 6-6"/>'
 };
 
 Nova.icon = function (name, cls) {

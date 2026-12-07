@@ -116,7 +116,7 @@ Nova.Rows.prototype = {
       el._prev = Nova.el('div', 'row-arrow prev', Nova.icon('chevL'));
       el._next = Nova.el('div', 'row-arrow next', Nova.icon('chevR'));
       el._prev._r = el._next._r = r;
-      el._prev.style.top = el._next.style.top = (56 + (row.shape === 'portrait' ? 300 : 180) / 2) + 'px';
+      el._prev.style.top = el._next.style.top = (64 + (row.shape === 'portrait' ? 300 : 180) / 2) + 'px';
       el.appendChild(el._prev);
       el.appendChild(el._next);
       this.inner.appendChild(el);

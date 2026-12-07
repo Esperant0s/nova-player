@@ -207,7 +207,7 @@ Nova.router.register('live', function () {
       if (zone === 'cats') {
         if (act === 'up' || act === 'down') { if (catList.move(act === 'up' ? -1 : 1)) pickCatSoon(); }
         else if (act === 'right' || act === 'ok') { pickCatSoon.cancel(); if (chList.items !== catList.current().items) pickCat(); if (chList.items.length) { zone = 'chans'; mark(); } }
-        else if (act === 'left' || act === 'back') { catList.el.classList.remove('active'); Nova.menu.focus(); }
+        else if (act === 'back') { catList.el.classList.remove('active'); Nova.menu.focus(); }
       } else {
         if (act === 'up' || act === 'down') { if (chList.move(act === 'up' ? -1 : 1)) showInfo(); }
         else if (act === 'chup' || act === 'chdown') { if (chList.move(act === 'chup' ? -10 : 10)) showInfo(); }

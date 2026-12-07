@@ -150,7 +150,9 @@
     this.cur = sec;
     this.pendingSeek = sec;
     this.seeking = true;
-    if (this.inSeek) return;
+    // While AVPlay itself is seeking, the newest request waits for it (see done in runSeek). While
+    // the home cache is still getting a spot ready, a newer press simply replaces that spot.
+    if (this.inSeek && !this.preparing) return;
     clearTimeout(this.seekTimer);
     this.seekTimer = setTimeout(function () { self.runSeek(tk); }, 250);
   };
@@ -160,13 +162,13 @@
   /* Resolves 'ok' when the spot is ready (or there is nothing to prepare), 'newer' when another seek
      came in meanwhile, or 'fail' when the cache couldn't get the spot after a few tries. Seeking
      anyway then would freeze the app until the provider sends it, possibly for minutes. */
-  AVEngine.prototype.ready = function (sec, tk) {
+  AVEngine.prototype.ready = function (sec, tk, gen) {
     if (!this.prepare) return Promise.resolve('ok');
     var self = this, tries = 0;
     if (!this.buffering) { this.buffering = this.ownBuffering = true; this.emit('state', 'buffering'); }
     var attempt = function () {
       return self.prepare(sec, self.duration()).then(function (r) {
-        if (tk !== self.token) return 'newer';
+        if (tk !== self.token || gen != null && gen !== self.seekGen) return 'newer';
         if (r && r.ready) return 'ok';
         if (self.pendingSeek != null) return 'newer';
         return ++tries < 3 ? attempt() : 'fail';
@@ -179,6 +181,8 @@
     if (tk !== this.token || sec == null) return;
     this.pendingSeek = null;
     this.inSeek = true;
+    this.preparing = !!this.prepare;
+    var gen = this.seekGen = (this.seekGen || 0) + 1;
     var done = function () {
       if (tk !== self.token) return;
       self.inSeek = false;
@@ -195,10 +199,12 @@
         self.emit('state', self.paused ? 'paused' : 'playing');
       }
     };
-    this.ready(sec, tk).then(function (r) {
-      if (tk !== self.token) return;
-      // Newer presses arrived while the spot was being fetched: go for the newest instead.
-      if (self.pendingSeek != null) { self.inSeek = false; return self.runSeek(tk); }
+    this.ready(sec, tk, gen).then(function (r) {
+      // A newer press took over while this spot was being fetched.
+      if (tk !== self.token || gen !== self.seekGen) return;
+      self.preparing = false;
+      // A newer press is waiting for its timer: that run goes for the newest spot.
+      if (self.pendingSeek != null) { self.inSeek = false; return; }
       if (r === 'fail') {
         // The player reconnects at this spot (see onError in the player), with the app usable.
         self.inSeek = self.seeking = false;
@@ -267,6 +273,7 @@
     this.started = false;
     this.seeking = false;
     this.inSeek = false;
+    this.preparing = false;
     this.pendingSeek = null;
     clearTimeout(this.seekTimer);
     try { this.av.stop(); } catch (e) {}
@@ -405,7 +412,18 @@
     var r = this.remux;
     if (!r) {
       // Before the stream has loaded there is nothing to seek in; it will start there instead.
-      if (this.loaded) this.video.currentTime = sec; else this.startAt = sec;
+      if (!this.loaded) { this.startAt = sec; return; }
+      // Quick presses become one seek once they pause for a moment, like on the TV: every seek
+      // makes the browser open a new request for the video, and many at once can make a
+      // one-connection provider refuse or drop them.
+      var self = this;
+      this.pendingSeek = sec;
+      clearTimeout(this.seekTimer);
+      this.seekTimer = setTimeout(function () {
+        var to = self.pendingSeek;
+        self.pendingSeek = null;
+        if (to != null && self.loaded) self.video.currentTime = to;
+      }, 250);
       return;
     }
     this.loaded = false;
@@ -415,6 +433,7 @@
     if (!this.userPaused) this.play();
   };
   HtmlEngine.prototype.time = function () {
+    if (this.pendingSeek != null) return this.pendingSeek;
     var t = this.loaded ? this.video.currentTime || 0 : 0;
     if (this.remux) return this.remux.offset + t;
     return this.loaded ? t : this.startAt;
@@ -481,6 +500,8 @@
     if (!keepToken) this.token++;
     if (this.thumbs) { this.thumbs.close(); this.thumbs = null; }
     if (this.hls) { this.hls.destroy(); this.hls = null; }
+    clearTimeout(this.seekTimer);
+    this.pendingSeek = null;
     this.remux = null;
     var v = this.video;
     v.pause();

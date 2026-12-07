@@ -67,6 +67,22 @@ Then open http://localhost:8080 and choose **Try the demo**, or sign in with you
 
 Firefox plays MKV movies without sound, so in Firefox the dev server repackages them as MP4 on the fly. This needs [ffmpeg](https://ffmpeg.org) installed. Nothing is re-encoded, so it starts right away. Each skip or jump restarts the stream from the new position.
 
+## TV emulator on a home server
+
+`emulator/` shows the app as it looks on a 1920×1080 TV, with an on-screen remote, in any browser on your home network. It can show two branches side by side (by default `ui-phase-1` as "New" and `main` as "Current"; set `NEW_REF` and `CURRENT_REF` to change them). Both are fetched from GitHub and rebuilt each time the server starts.
+
+With your provider login in `~/.config/nova/provider.json` on that computer (`{"server": "http://…", "user": "…", "pass": "…"}`, then `chmod 600` it), the **My provider** button shows your real library, and movies, episodes and channels play. The login never reaches the browser: the page talks to the server as user "nova", the server puts the real login in, and links in the answers are encrypted. Only computers on the home network can connect.
+
+On the home server, from a clone of this repository:
+
+```bash
+cd emulator && ./install.sh
+```
+
+Then open `http://<server address>:8091`. To pick up new commits on the branches, restart it: `sudo systemctl restart nova-emulator`.
+
+Your account allows a limited number of streams at once, so playing something in the emulator can stop a stream on the TV. Some movies (for example HEVC video) play on the TV but not in a browser.
+
 ## Install on your Samsung TV
 
 1. **Install Tizen Studio** from developer.samsung.com/smarttv. In its Package Manager, add *Samsung TV Extensions* and *Samsung Certificate Extension*.
@@ -120,6 +136,7 @@ js/rows.js           Virtualized card rows
 js/engines.js        AVPlay (TV) and HTML5/hls.js (browser) playback engines
 js/screens/*.js      Login, Browse, Details, Live TV, Search, Settings, Player
 dev-server.js        Local server and CORS proxy for testing in a browser
+emulator/            TV emulator for a home server, with your real provider library
 ```
 
 ## Notes

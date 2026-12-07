@@ -141,12 +141,12 @@ Nova.router.register('search', function () {
       if (act === 'up') {
         if (wide) { kr = ROWS - 1; kc = Math.floor(kw * COLS / WIDE.length); }
         else if (kr > 0) kr--;
+        else { Array.prototype.forEach.call(keyEls, function (k) { k.classList.remove('focused'); }); Nova.menu.focus(); return; }
       } else if (act === 'down') {
         if (kr === ROWS - 1) { kr = ROWS; kw = Math.min(WIDE.length - 1, Math.floor(kc * WIDE.length / COLS)); }
         else if (!wide) kr++;
       } else if (act === 'left') {
         if (wide ? kw > 0 : kc > 0) { if (wide) kw--; else kc--; }
-        else { Array.prototype.forEach.call(keyEls, function (k) { k.classList.remove('focused'); }); Nova.menu.focus(); return; }
       } else if (act === 'right') {
         if (wide ? kw < WIDE.length - 1 : kc < COLS - 1) { if (wide) kw++; else kc++; }
         else if (rows.rows.length) { zone = 'rows'; }

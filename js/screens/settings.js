@@ -99,10 +99,11 @@ Nova.router.register('settings', function () {
     menuName: 'settings',
     focusIn: render,
     onKey: function (act) {
+      if (act === 'up' && idx === 0) { el.querySelector('.set-item.focused').classList.remove('focused'); Nova.menu.focus(); return; }
       if (act === 'up') idx = Math.max(0, idx - 1);
       else if (act === 'down') idx = Math.min(list.length - 1, idx + 1);
       else if (act === 'ok' && list[idx].fn) list[idx].fn();
-      else if (act === 'left' || act === 'back') { el.querySelector('.set-item.focused').classList.remove('focused'); Nova.menu.focus(); return; }
+      else if (act === 'back') { el.querySelector('.set-item.focused').classList.remove('focused'); Nova.menu.focus(); return; }
       render();
     }
   };

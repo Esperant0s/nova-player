@@ -4,8 +4,9 @@ A Netflix-style IPTV player for Samsung smart TVs (Tizen). Supports Xtream Codes
 
 ## What's in it
 
-- **Netflix-style browsing**: the billboard at the top shows details for whatever is focused; its big picture changes once focus rests for a moment, so moving along a row stays smooth. Home keeps to about nine rows: Continue Watching, My List, Top Picks for You, one Because You Watched row, Recently Added Movies, New in Series, Favourite Channels and the two categories you watch most. Movies and Series have every category. Category names are tidied for display: "EN | MARVEL COLLECTION 4K" shows as "Marvel Collection".
+- **Big-picture browsing**: a bar across the top holds Home, Movies, Series, Live TV and My List, with Search and Settings on the right; press Up from the top of a screen to reach it. On Home, Movies, Series and My List the focused title's picture fills the screen, with its name and plot above one row of cards at a time. The picture changes once focus rests for a moment, so moving along a row stays smooth. Home keeps to about nine rows: Continue Watching, My List, Top Picks for You, one Because You Watched row, Recently Added Movies, New in Series, Favourite Channels and the two categories you watch most. Movies and Series have every category. Category names are tidied for display: "EN | MARVEL COLLECTION 4K" shows as "Marvel Collection".
 - **Background art from TMDB** ([js/artwork.js](js/artwork.js)): many providers send no wide backdrop for most movies, which leaves a small poster where the big picture should be. With a free TMDB API key in **Settings → Background art**, Nova fetches the full-size backdrop from TMDB instead. Movies are looked up by the TMDB id most Xtream providers include. Series and other titles are searched by name and year, and only an exact title match is used, so a sequel's picture never lands on the original. Each title is looked up once and remembered on the device. The TV loads the 1280-pixel-wide version (originals are often 4K and slow to decode); a computer loads the original. To get a key, sign up at themoviedb.org and open Settings → API. Either the API key or the Read Access Token works. To skip typing it on the TV, put it in `js/local-config.js` (not in git) as `Nova.localConfig = { tmdbKey: '…' };` and it is built into the app by `tv-update.sh`.
+- **Series pages** list the episodes of one season with their pictures, lengths and descriptions. Press Down to reach them: the list grows to fill the screen. With several seasons, a season button above the list picks another.
 - **Suggestions and ratings** ([js/recommend.js](js/recommend.js)):
   - Each movie and series page has a 1–5 star rating at the end of its button row. Press Right past My List, or press 1–5 on the remote (0 removes the rating).
   - Home gets **Top Picks for You** and up to two **Because You Watched / Liked …** rows. Movies and Series get their own Top Picks and Because You … rows, with only movies on Movies and only series on Series, each based on that kind alone. With a region filter chosen, Top Picks is narrowed to that region.
@@ -38,7 +39,7 @@ A Netflix-style IPTV player for Samsung smart TVs (Tizen). Supports Xtream Codes
 |---|---|---|---|
 | Arrows | Move | Left/Right scrub, Down shows buttons | Up/Down change channel, Left/Right show buttons |
 | OK | Open | Play/pause, or confirm scrub | Channel list |
-| Back | Menu / back | Hide controls, then exit | Hide, then exit |
+| Back | Top bar / back | Hide controls, then exit | Hide, then exit |
 | Play/Pause | | Play/pause | |
 | FF / RW | | Jump 30 s | |
 | CH+ / CH− | Page through channels | | Change channel |
@@ -115,7 +116,7 @@ js/idle.js           Idle screen: a slideshow of suggested titles
 js/artwork.js        Background art from TMDB
 js/api.js            Xtream Codes, M3U and demo providers behind one interface
 js/keys.js           Remote and keyboard mapping
-js/ui.js             Screen router, side menu, dialogs, panels, cards
+js/ui.js             Screen router, top bar, dialogs, panels, cards
 js/rows.js           Virtualized card rows
 js/engines.js        AVPlay (TV) and HTML5/hls.js (browser) playback engines
 js/screens/*.js      Login, Browse, Details, Live TV, Search, Settings, Player

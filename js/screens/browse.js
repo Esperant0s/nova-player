@@ -1,4 +1,5 @@
-/* Home, Movies, Series and My List: a billboard for the focused title above rows of cards. */
+/* Home, Movies, Series and My List: the focused title's picture fills the screen, with its name and
+   plot above one row of cards at a time. */
 
 Nova.Billboard = function (root) {
   root.innerHTML = '<div class="bb-bg"></div><div class="bb-shade"></div>' +
@@ -192,7 +193,7 @@ Nova.router.register('browse', function (params) {
       onExit: function (dir) {
         chipsFocused = false;
         chips.blur();
-        if (dir === 'left' || dir === 'back') Nova.menu.focus();
+        if (dir === 'up' || dir === 'back') Nova.menu.focus();
         else if (rows.rows.length) rows.focusIn();
         else chipsFocused = true, chips.focus();
       }
@@ -244,8 +245,8 @@ Nova.router.register('browse', function (params) {
     onFocus: showFocusedSoon,
     onSelect: function (item, row) { Nova.openItem(item, row.items); },
     onEdge: function (dir) {
-      if (dir === 'left') { rows.blur(); Nova.menu.focus(); }
-      else if (dir === 'up' && chips) focusChips();
+      if (dir === 'up' && chips) focusChips();
+      else if (dir === 'up') { rows.blur(); Nova.menu.focus(); }
       return true;
     },
     onPointer: function () { if (chipsFocused) { chipsFocused = false; chips.blur(); } }
@@ -294,7 +295,7 @@ Nova.router.register('browse', function (params) {
       // Nothing to move between (an empty My List, say): Left and Up lead out, like Back.
       if (!rows.rows.length) {
         if (act === 'up' && chips) focusChips();
-        else if (act === 'left' || act === 'up' || act === 'back') { rows.blur(); Nova.menu.focus(); }
+        else if (act === 'up' || act === 'back') { rows.blur(); Nova.menu.focus(); }
         return;
       }
       if (act === 'back') {

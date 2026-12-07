@@ -48,30 +48,35 @@ Nova.router = {
   }
 };
 
+/* The bar across the top of Home, Movies, Series, Live TV, My List, Search and Settings: the
+   logo, the sections as tabs in the middle, Search and Settings as round buttons on the right.
+   Up from the top of a screen moves focus into it; Down or Back returns to the screen. */
 Nova.menu = {
   items: [
-    { id: 'search', label: 'Search', icon: 'search', screen: 'search' },
     { id: 'home', label: 'Home', icon: 'home', screen: 'browse', params: { section: 'home' } },
-    { id: 'live', label: 'Live TV', icon: 'live', screen: 'live' },
     { id: 'movie', label: 'Movies', icon: 'movie', screen: 'browse', params: { section: 'movie' } },
     { id: 'series', label: 'Series', icon: 'series', screen: 'browse', params: { section: 'series' } },
+    { id: 'live', label: 'Live TV', icon: 'live', screen: 'live' },
     { id: 'mylist', label: 'My List', icon: 'mylist', screen: 'browse', params: { section: 'mylist' } },
-    { id: 'settings', label: 'Settings', icon: 'settings', screen: 'settings' }
+    { id: 'search', label: 'Search', icon: 'search', screen: 'search', round: true },
+    { id: 'settings', label: 'Settings', icon: 'settings', screen: 'settings', round: true }
   ],
   focused: false,
-  index: 1,
+  index: 0,
   init: function () {
     var root = document.getElementById('menu');
-    var html = '<div class="menu-logo"><b>N</b><span>NOVA</span></div><div class="menu-items">';
+    var tabs = '', round = '';
     this.items.forEach(function (it, i) {
-      html += '<div class="menu-item" data-i="' + i + '">' + Nova.icon(it.icon) + '<span>' + it.label + '</span></div>';
+      if (it.round) round += '<div class="menu-item round" data-i="' + i + '" title="' + it.label + '">' + Nova.icon(it.icon) + '</div>';
+      else tabs += '<div class="menu-item" data-i="' + i + '">' + it.label + '</div>';
     });
-    root.innerHTML = html + '</div>';
+    root.innerHTML = '<div class="menu-logo"><b>N</b><span>NOVA</span></div><div class="menu-tabs">' + tabs + '</div><div class="menu-round">' + round + '</div>';
     this.root = root;
-    this.els = root.querySelectorAll('.menu-item');
+    this.els = [];
     var self = this;
+    Array.prototype.forEach.call(root.querySelectorAll('.menu-item'), function (e) { self.els[+e.getAttribute('data-i')] = e; });
     Nova.onClick(root, '.menu-item', function (el) { self.go(+el.getAttribute('data-i')); });
-    Nova.onClick(root, '.menu-logo', function () { self.go(1); });
+    Nova.onClick(root, '.menu-logo', function () { self.go(0); });
   },
   go: function (i) {
     this.blur();
@@ -88,29 +93,26 @@ Nova.menu = {
     });
     if (!v) this.blur();
   },
-  // Screens without the menu (title details) can still open it over themselves; it hides again on blur.
   focus: function () {
-    this.overlay = !this.root.classList.contains('show');
-    this.root.classList.add('show');
+    if (!this.root.classList.contains('show')) return;
     this.focused = true;
-    this.index = this.active != null ? this.active : 1;
+    this.index = this.active != null ? this.active : 0;
     this.root.classList.add('open');
     this._mark();
   },
   blur: function () {
     this.focused = false;
     this.root.classList.remove('open');
-    if (this.overlay) { this.overlay = false; this.root.classList.remove('show'); }
     this._mark();
   },
   _mark: function () {
     var self = this;
-    Array.prototype.forEach.call(this.els, function (e, i) { e.classList.toggle('focused', self.focused && i === self.index); });
+    this.els.forEach(function (e, i) { e.classList.toggle('focused', self.focused && i === self.index); });
   },
   onKey: function (act) {
-    if (act === 'up') { this.index = Math.max(0, this.index - 1); this._mark(); }
-    else if (act === 'down') { this.index = Math.min(this.items.length - 1, this.index + 1); this._mark(); }
-    else if (act === 'right' || act === 'back') {
+    if (act === 'left') { this.index = Math.max(0, this.index - 1); this._mark(); }
+    else if (act === 'right') { this.index = Math.min(this.items.length - 1, this.index + 1); this._mark(); }
+    else if (act === 'down' || act === 'back') {
       this.blur();
       var t = Nova.router.top();
       if (t && t.focusIn) t.focusIn();
@@ -119,7 +121,7 @@ Nova.menu = {
 };
 
 /* A horizontal bar of filter chips ("All · Arabic · Korean …").
-   cfg: { items: [{id, label, count}], value, onChange(id), onExit(dir) } — onExit is called for down/back/left-at-start. */
+   cfg: { items: [{id, label, count}], value, onChange(id), onExit(dir) } — onExit is called for down, up and back. */
 Nova.Chips = function (container, cfg) {
   var self = this;
   this.cfg = cfg;
@@ -181,11 +183,10 @@ Nova.Chips.prototype = {
   onKey: function (act) {
     if (act === 'left') {
       if (this.index > 0) { this.index--; this.render(); this.applySoon(); }
-      else this.cfg.onExit('left');
     } else if (act === 'right') {
       if (this.index < this.items.length - 1) { this.index++; this.render(); this.applySoon(); }
     } else if (act === 'ok' || act === 'down') { this.apply(); this.cfg.onExit('down'); }
-    else if (act === 'back') { this.apply(); this.cfg.onExit('back'); }
+    else if (act === 'back' || act === 'up') { this.apply(); this.cfg.onExit(act); }
   }
 };
 

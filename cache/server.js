@@ -27,7 +27,9 @@ const PORT = Number(process.env.PORT) || 8090;
 const DIR = process.env.CACHE_DIR || path.join(os.homedir(), 'nova-cache', 'data');
 const MAX_BYTES = (Number(process.env.CACHE_GB) || 100) * 1e9;
 const IDLE_MS = Number(process.env.IDLE_MS) || 60000;  // stop downloading after this long without a TV request
-const NEAR = 8 * 1024 * 1024;   // a request this little ahead of the download waits for it instead of moving it
+const NEAR_S = 1.5;             // a request the download will reach within this many seconds waits for it instead of moving it
+let speed = 1e6;                // the provider's recent download speed in bytes/s (a moving average)
+let readerSeq = 0;              // orders requests: a newer one wins the download (milliseconds can tie)
 const READ = 1024 * 1024;       // bytes read from disk at a time
 const WAIT_MS = 30000;          // a TV request waiting this long for data gives up
 const UA = 'Mozilla/5.0 (SMART-TV; Linux; Tizen 6.0) NovaPlayer/1.0';
@@ -148,7 +150,7 @@ class Entry {
       if (this.noRange) return;
       // A jump that is still on its way counts as where the download is.
       const at = dl.jump != null ? dl.jump : dl.pos;
-      if (at <= pos && pos <= at + NEAR && (dl.jump != null || dl.end == null || pos < dl.end)) return;
+      if (at <= pos && pos <= at + Math.max(256 * 1024, speed * NEAR_S) && (dl.jump != null || dl.end == null || pos < dl.end)) return;
       for (const r of this.readers) if (r !== reader && (!reader || r.at > reader.at)) return;
       dl.jump = from;
       dl.jumpAt = Date.now();
@@ -220,9 +222,16 @@ class Entry {
         log('download', this.label, 'from', mb(dl.pos), 'of', mb(this.size) + (dl.jumpAt ? ', provider answered in ' + (Date.now() - dl.jumpAt) + ' ms' : ''));
         dl.jumpAt = null;
         fails = 0;
+        let mark = Date.now(), since = 0;
         for await (const chunk of res.body) {
           if (dl.stopped || dl.jump != null) break;
           const n = Math.min(chunk.length, dl.end - dl.pos);
+          since += n;
+          if (Date.now() - mark >= 1000) {
+            speed = speed * 0.7 + since / ((Date.now() - mark) / 1000) * 0.3;
+            mark = Date.now();
+            since = 0;
+          }
           if (n > 0) {
             fs.writeSync(this.fd, chunk, 0, n, dl.pos);
             this.have = addRange(this.have, dl.pos, dl.pos + n);
@@ -331,7 +340,7 @@ function drained(res) {
 async function serveVideo(req, res, url) {
   const e = entryFor(url);
   const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
-  const reader = { need: m && m[1] ? Number(m[1]) : 0, at: Date.now() };
+  const reader = { need: m && m[1] ? Number(m[1]) : 0, at: ++readerSeq };
   let closed = false;
   res.on('close', () => { closed = true; });
   e.readers.add(reader);
@@ -433,7 +442,7 @@ async function prefetch(req, res, url, t, d, waitMs) {
   if (pos == null) return reply({ ready: false });
   // About 5 s of video at the average bitrate: the player's 4 s start buffer, with a little room.
   const end = Math.min(e.size, pos + Math.ceil((d > 0 ? e.size / d : 1e6) * 5) + 262144);
-  const reader = { need: pos, at: Date.now() };
+  const reader = { need: pos, at: ++readerSeq };
   e.readers.add(reader);
   try {
     while (!closed && !e.error && Date.now() < until) {

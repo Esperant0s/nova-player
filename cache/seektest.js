@@ -8,6 +8,7 @@
    it. Don't watch anything on the account while the test runs: it uses the account's connection.
 
    Usage: node seektest.js [movie id]   (without an id, it picks a recent movie)
+   BURST=3 node seektest.js also tries quick presses: each seek is preceded by 3 dropped ones.
    Needs ffprobe (sudo apt install -y ffmpeg). */
 
 'use strict';
@@ -95,8 +96,16 @@ function probe(args, ms) {
   }
   const keyByte = async (t) => Number(String(await probe(['-read_intervals', t.toFixed(1) + '%+#1', '-select_streams', 'v:0',
     '-show_entries', 'packet=pos', '-of', 'csv=p=0', link], 30000) || '').split(/\s+/)[0]);
+  // BURST=n: before each seek, n other spots are asked for and dropped after 0.3 s each, the way
+  // the TV drops a spot still being fetched when another press comes in.
+  const BURST = Number(process.env.BURST) || 0;
   async function seek(t) {
     const t0 = Date.now();
+    for (let i = BURST; i > 0; i--) {
+      const s = Math.max(0, Math.min(dur - 30, t + i * 30 * (i % 2 ? 1 : -1)));
+      await fetch(CACHE + '/prefetch?u=' + encodeURIComponent(src) + '&t=' + Math.floor(s) + '&d=' + Math.floor(dur) + '&wait=12000',
+        { signal: AbortSignal.timeout(300) }).catch(() => {});
+    }
     let ready = false, tries = 0;
     while (!ready && tries++ < 3) {
       try { ready = (await getJson(CACHE + '/prefetch?u=' + encodeURIComponent(src) + '&t=' + Math.floor(t) + '&d=' + Math.floor(dur) + '&wait=12000', 20000)).ready; } catch (e) {}

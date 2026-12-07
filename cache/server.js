@@ -191,7 +191,11 @@ class Entry {
       const ctrl = dl.ctrl = new AbortController();
       try {
         const range = 'bytes=' + dl.pos + '-' + (dl.end != null && dl.end < this.size ? dl.end - 1 : '');
-        const res = await fetch(this.src, { headers: { 'User-Agent': UA, Range: range }, signal: ctrl.signal, redirect: 'follow' });
+        // A provider that doesn't answer within 8 s is asked again rather than waited on (a fetch
+        // otherwise waits 10 s just to connect, and much longer for an answer).
+        const slow = setTimeout(() => ctrl.abort(new Error('no answer within 8 s')), 8000);
+        let res;
+        try { res = await fetch(this.src, { headers: { 'User-Agent': UA, Range: range }, signal: ctrl.signal, redirect: 'follow' }); } finally { clearTimeout(slow); }
         if (res.status !== 200 && res.status !== 206) {
           res.body && res.body.cancel().catch(() => {});
           const err = new Error('provider answered ' + res.status);
@@ -238,14 +242,17 @@ class Entry {
         this.src = this.url;
         const why = e.cause && (e.cause.code || e.cause.message);
         log('download problem', this.label + ':', e.message + (why ? ' (' + why + ')' : ''), 'at', mb(dl.pos) + ', try ' + fails);
-        if (fails >= 6 || e.status === 404 || e.status === 403 && fails >= 3) {
+        // While the TV is waiting for data, keep trying: single-connection providers often refuse
+        // (403) or hang for a while after a connection closes, and then recover. Readers give up on
+        // their own after WAIT_MS. Without anyone waiting, a few tries are enough.
+        if (e.status === 404 || fails >= 6 && !this.readers.size) {
           this.error = e.message;
           this.wake();
           break;
         }
         // The first retry comes quickly: after a jump the provider often still counts the connection
         // that was just closed, for a moment.
-        await sleep(fails === 1 ? 300 : Math.min(1000 * (fails - 1), 5000));
+        await sleep(fails === 1 ? 300 : Math.min(1000 * (fails - 1), 3000));
       }
     }
     dl.stopped = true;
@@ -393,11 +400,11 @@ function hasProbe() {
   }));
 }
 
-function keyframeByte(url, t) {
+function keyframeByte(url, t, ms) {
   const ext = (VIDEO_EXT.exec(new URL(url).pathname) || [''])[0];
   const local = 'http://127.0.0.1:' + PORT + '/v/probe' + ext + '?u=' + encodeURIComponent(url);
   return new Promise((r) => execFile('ffprobe', ['-v', 'error', '-read_intervals', t.toFixed(2) + '%+#1', '-select_streams', 'v:0',
-    '-show_entries', 'packet=pos', '-of', 'csv=p=0', local], { timeout: 15000 }, (err, out) => {
+    '-show_entries', 'packet=pos', '-of', 'csv=p=0', local], { timeout: Math.max(1000, Math.min(ms, 15000)) }, (err, out) => {
     const pos = parseInt(String(out || '').trim().split(/\s+/)[0], 10);
     r(!err && pos >= 0 ? pos : null);
   }));
@@ -416,8 +423,13 @@ async function prefetch(req, res, url, t, d, waitMs) {
     if (e.size == null) return reply({ ready: false });
   }
   let pos = null, how = 'estimate';
-  if (await hasProbe()) { pos = await keyframeByte(url, t); if (pos != null) how = 'index'; }
-  if (pos == null && d > 0) pos = Math.floor(e.size * Math.min(1, t / d));
+  if (await hasProbe()) {
+    pos = await keyframeByte(url, t, until - Date.now());
+    // An estimate here would say "ready" for bytes the player may not read, and its seek would
+    // then wait on the provider with the app frozen. Not ready makes the TV ask again instead.
+    if (pos == null) { log('prefetch', e.label, 'at', Math.round(t) + ' s: the index could not be read in time'); return reply({ ready: false, how: 'index' }); }
+    how = 'index';
+  } else if (d > 0) pos = Math.floor(e.size * Math.min(1, t / d));
   if (pos == null) return reply({ ready: false });
   // About 5 s of video at the average bitrate: the player's 4 s start buffer, with a little room.
   const end = Math.min(e.size, pos + Math.ceil((d > 0 ? e.size / d : 1e6) * 5) + 262144);

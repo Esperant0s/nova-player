@@ -109,8 +109,9 @@
           self.emit('tracks');
         };
         if (!(opts.startAt > 0)) return go();
-        self.ready(opts.startAt, tk).then(function () {
+        self.ready(opts.startAt, tk).then(function (r) {
           if (tk !== self.token) return;
+          if (r === 'fail') return self.emit('error', 'The provider isn’t sending this part of the video right now');
           try { av.seekTo(Math.floor(opts.startAt * 1000), go, go); } catch (e) { go(); }
         });
       }, function (e) { if (tk === self.token) self.emit('error', String(e && e.name || e)); });
@@ -156,11 +157,22 @@
   /* A seek blocks the page until AVPlay has data at the new spot, which for a far jump can take
      seconds. With the home cache, the spot is fetched first (the app stays responsive and shows
      it is loading), and the seek itself only reads from the computer at home. */
+  /* Resolves 'ok' when the spot is ready (or there is nothing to prepare), 'newer' when another seek
+     came in meanwhile, or 'fail' when the cache couldn't get the spot after a few tries. Seeking
+     anyway then would freeze the app until the provider sends it, possibly for minutes. */
   AVEngine.prototype.ready = function (sec, tk) {
-    if (!this.prepare) return Promise.resolve();
-    var self = this;
+    if (!this.prepare) return Promise.resolve('ok');
+    var self = this, tries = 0;
     if (!this.buffering) { this.buffering = this.ownBuffering = true; this.emit('state', 'buffering'); }
-    return this.prepare(sec, this.duration());
+    var attempt = function () {
+      return self.prepare(sec, self.duration()).then(function (r) {
+        if (tk !== self.token) return 'newer';
+        if (r && r.ready) return 'ok';
+        if (self.pendingSeek != null) return 'newer';
+        return ++tries < 3 ? attempt() : 'fail';
+      });
+    };
+    return attempt();
   };
   AVEngine.prototype.runSeek = function (tk) {
     var self = this, sec = this.pendingSeek;
@@ -183,10 +195,15 @@
         self.emit('state', self.paused ? 'paused' : 'playing');
       }
     };
-    this.ready(sec, tk).then(function () {
+    this.ready(sec, tk).then(function (r) {
       if (tk !== self.token) return;
       // Newer presses arrived while the spot was being fetched: go for the newest instead.
       if (self.pendingSeek != null) { self.inSeek = false; return self.runSeek(tk); }
+      if (r === 'fail') {
+        // The player reconnects at this spot (see onError in the player), with the app usable.
+        self.inSeek = self.seeking = false;
+        return self.emit('error', 'The provider isn’t sending this part of the video right now');
+      }
       try { self.av.seekTo(Math.floor(sec * 1000), done, done); } catch (e) { done(); }
     });
   };

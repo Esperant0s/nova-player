@@ -42,6 +42,22 @@ You need Linux with systemd (for example Ubuntu Server), Node.js 18 or newer, an
 
 Any device on your home network can play through the cache. It only fetches video files from internet addresses, so it can't be used to reach other machines on your network.
 
+## Test seeking with your provider
+
+`seektest.js` plays a real movie through the cache, the way the TV does, and times short and long seeks forward and back. Put your provider login in a file only you can read:
+
+```bash
+mkdir -p ~/.config/nova && nano ~/.config/nova/provider.json && chmod 600 ~/.config/nova/provider.json
+```
+
+with this content (your own details):
+
+```json
+{"server": "http://your-provider:8080", "user": "your-username", "pass": "your-password"}
+```
+
+Then run `node ~/nova-cache/app/seektest.js`, or add a movie id at the end to test a particular movie. Your login is only sent to your provider. Nothing the test prints contains it. Don't watch anything on the account while it runs, because the test uses the account's connection.
+
 ## Settings
 
 Set these in `/etc/systemd/system/nova-cache.service` (or by running `install.sh` again with them):

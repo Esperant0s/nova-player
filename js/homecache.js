@@ -75,14 +75,15 @@ Nova.homeCache = (function () {
     failed: function () { okUntil = 0; },
 
     /* Before a seek on the TV, which blocks the app until the player has data there: asks the cache
-       to get the spot ready, and resolves once it has (or after 25 s). Never rejects. */
+       to get the spot ready. Resolves with the cache's answer ({ready: true} once the spot is
+       there, {ready: false} after 12 s without it), or null when the cache didn't answer. */
     prefetch: function (link, sec, dur) {
       var root = base();
-      if (!root || link.indexOf(root + '/v/') !== 0) return Promise.resolve();
+      if (!root || link.indexOf(root + '/v/') !== 0) return Promise.resolve({ ready: true });
       var u = /[?&]u=([^&]+)/.exec(link);
-      if (!u) return Promise.resolve();
-      return get('/prefetch?u=' + u[1] + '&t=' + Math.floor(sec) + '&d=' + Math.floor(dur || 0) + '&wait=20000', 25000)
-        .catch(function () {});
+      if (!u) return Promise.resolve({ ready: true });
+      return get('/prefetch?u=' + u[1] + '&t=' + Math.floor(sec) + '&d=' + Math.floor(dur || 0) + '&wait=12000', 20000)
+        .catch(function () { return null; });
     },
 
     /* Frees the account's connection to the provider, which the cache holds while it downloads.

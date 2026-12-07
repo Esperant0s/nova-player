@@ -3,7 +3,7 @@
    play its movies. Open http://<this computer's address>:8091 in a browser on the home network.
 
    It shows two versions of the app side by side, built from this repository's branches
-   (NEW_REF, default ui-phase-1+home-cache, and CURRENT_REF, default main). "a+b" means branch a
+   (NEW_REF, default redesign+home-cache, and CURRENT_REF, default main). "a+b" means branch a
    with branch b merged in. They are fetched from GitHub and rebuilt each time the server starts.
 
    Movies and episodes go through the home cache on this computer (cache/, port 8090) when it is
@@ -34,7 +34,7 @@ const REPO = path.dirname(HERE);
 const CONF = path.join(os.homedir(), '.config', 'nova');
 const CRED = path.join(CONF, 'provider.json');
 const BUILDS = path.join(os.homedir(), '.cache', 'nova-emulator');
-const REFS = { after: process.env.NEW_REF || 'ui-phase-1+home-cache', before: process.env.CURRENT_REF || 'main' };
+const REFS = { after: process.env.NEW_REF || 'redesign+home-cache', before: process.env.CURRENT_REF || 'main' };
 const UA = 'Mozilla/5.0 (SMART-TV; Linux; Tizen 6.0) NovaPlayer/1.0';
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',

@@ -69,7 +69,7 @@ Firefox plays MKV movies without sound, so in Firefox the dev server repackages 
 
 ## TV emulator on a home server
 
-`emulator/` shows the app as it looks on a 1920×1080 TV, with an on-screen remote, in any browser on your home network. It can show two branches side by side (by default `ui-phase-1` with `home-cache` merged in as "New", and `main` as "Current"; set `NEW_REF` and `CURRENT_REF` to change them, where `a+b` means branch a with branch b merged in). Both are fetched from GitHub and rebuilt each time the server starts.
+`emulator/` shows the app as it looks on a 1920×1080 TV, with an on-screen remote, in any browser on your home network. It can show two branches side by side (by default `redesign` with `home-cache` merged in as "New", and `main` as "Current"; set `NEW_REF` and `CURRENT_REF` to change them, where `a+b` means branch a with branch b merged in). Both are fetched from GitHub and rebuilt each time the server starts.
 
 With your provider login in `~/.config/nova/provider.json` on that computer (`{"server": "http://…", "user": "…", "pass": "…"}`, then `chmod 600` it), the **My provider** button shows your real library, and movies, episodes and channels play. The login never reaches the browser: the page talks to the server as user "nova", the server puts the real login in, and links in the answers are encrypted. Only computers on the home network can connect.
 

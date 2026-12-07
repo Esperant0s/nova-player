@@ -3,8 +3,12 @@
    play its movies. Open http://<this computer's address>:8091 in a browser on the home network.
 
    It shows two versions of the app side by side, built from this repository's branches
-   (NEW_REF, default ui-phase-1, and CURRENT_REF, default main). They are fetched from GitHub and
-   rebuilt each time the server starts.
+   (NEW_REF, default ui-phase-1+home-cache, and CURRENT_REF, default main). "a+b" means branch a
+   with branch b merged in. They are fetched from GitHub and rebuilt each time the server starts.
+
+   Movies and episodes go through the home cache on this computer (cache/, port 8090) when it is
+   running, so seeking doesn't open a new provider connection each time. Without it they come
+   straight from the provider.
 
    Your login is read from ~/.config/nova/provider.json, a file only you can read:
      {"server": "http://provider.example:8080", "user": "…", "pass": "…"}
@@ -30,7 +34,7 @@ const REPO = path.dirname(HERE);
 const CONF = path.join(os.homedir(), '.config', 'nova');
 const CRED = path.join(CONF, 'provider.json');
 const BUILDS = path.join(os.homedir(), '.cache', 'nova-emulator');
-const REFS = { after: process.env.NEW_REF || 'ui-phase-1', before: process.env.CURRENT_REF || 'main' };
+const REFS = { after: process.env.NEW_REF || 'ui-phase-1+home-cache', before: process.env.CURRENT_REF || 'main' };
 const UA = 'Mozilla/5.0 (SMART-TV; Linux; Tizen 6.0) NovaPlayer/1.0';
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -106,12 +110,32 @@ function clean(v) {
 
 function git(args) { return execFileSync('git', ['-C', REPO].concat(args), { stdio: ['ignore', 'pipe', 'pipe'] }); }
 
-function build(name, ref) {
-  const dir = path.join(BUILDS, name);
+function commitOf(ref) {
   try { git(['fetch', '-q', 'origin', ref]); } catch (e) { console.error('Could not fetch ' + ref + ' from GitHub; using the copy already here.'); }
-  let rev;
-  try { rev = git(['rev-parse', '--verify', 'origin/' + ref]).toString().trim(); } catch (e) {
-    try { rev = git(['rev-parse', '--verify', ref]).toString().trim(); } catch (err) { console.error('Branch ' + ref + ' not found.'); return null; }
+  for (const r of ['origin/' + ref, ref]) {
+    try { return git(['rev-parse', '--verify', r + '^{commit}']).toString().trim(); } catch (e) { /* next */ }
+  }
+  console.error('Branch ' + ref + ' not found.');
+  return null;
+}
+
+/* "a+b+c": branch a with the others merged in, without touching any checkout. A branch that
+   doesn't merge cleanly is left out, and the log says so. */
+function build(name, spec) {
+  const dir = path.join(BUILDS, name);
+  const refs = spec.split('+');
+  let rev = commitOf(refs[0]);
+  if (!rev) return null;
+  let label = rev.slice(0, 7);
+  for (const ref of refs.slice(1)) {
+    const other = commitOf(ref);
+    if (!other) continue;
+    try {
+      rev = git(['merge-tree', '--write-tree', rev, other]).toString().split('\n')[0].trim();
+      label += '+' + other.slice(0, 7);
+    } catch (e) {
+      console.error(ref + ' does not merge cleanly into ' + refs[0] + ', so "' + name + '" is built without it.');
+    }
   }
   fs.rmSync(dir, { recursive: true, force: true });
   fs.mkdirSync(dir, { recursive: true });
@@ -125,8 +149,8 @@ function build(name, ref) {
     .replace('<script src="js/app.js"></script>', '<script src="js/emu-shim.js"></script>\n<script src="js/app.js"></script>');
   fs.writeFileSync(page, html);
   fs.copyFileSync(path.join(HERE, 'emu-shim.js'), path.join(dir, 'js', 'emu-shim.js'));
-  console.log('Built "' + name + '" from ' + ref + ' (' + rev.slice(0, 7) + ').');
-  return rev.slice(0, 7);
+  console.log('Built "' + name + '" from ' + spec + ' (' + label + ').');
+  return label;
 }
 
 const built = {};
@@ -197,11 +221,34 @@ async function relay(req, res, target, cacheable) {
   }
 }
 
+/* The home cache (cache/server.js) on this computer, if it runs. It keeps one provider connection
+   per movie and answers every seek from it, which a one-connection account needs. */
+const CACHE = 'http://127.0.0.1:' + (Number(process.env.CACHE_PORT) || 8090);
+let cacheSeen = { at: 0, ok: false };
+async function cacheUp() {
+  if (Date.now() - cacheSeen.at < 10000) return cacheSeen.ok;
+  let ok = false;
+  try { ok = !!(await (await fetch(CACHE + '/health', { signal: AbortSignal.timeout(1000) })).json()).ok; } catch (e) { /* not running */ }
+  cacheSeen = { at: Date.now(), ok };
+  return ok;
+}
+
 /* /xt/{live|movie|series}/nova/nova/<id>.<ext>: the app's own stream links, with the real login put in. */
-function stream(req, res, m) {
+async function stream(req, res, m) {
   if (!acc) { res.writeHead(503); return res.end(); }
   const auth = encodeURIComponent(acc.user) + '/' + encodeURIComponent(acc.pass) + '/';
-  relay(req, res, acc.server + '/' + m[1] + '/' + auth + m[2], false);
+  const real = acc.server + '/' + m[1] + '/' + auth + m[2];
+  const up = await cacheUp();
+  if (m[1] === 'live') {
+    // A channel needs the account's connection, so the cache lets go of any movie it is fetching.
+    if (up) await fetch(CACHE + '/stop', { signal: AbortSignal.timeout(2000) }).catch(() => {});
+    return relay(req, res, real, false);
+  }
+  if (up) {
+    const ext = (/\.[A-Za-z0-9]+$/.exec(m[2]) || ['.mp4'])[0];
+    return relay(req, res, CACHE + '/v/play' + ext + '?u=' + encodeURIComponent(real), false);
+  }
+  relay(req, res, real, false);
 }
 
 /* ---------- Who may connect ---------- */

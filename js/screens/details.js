@@ -35,10 +35,21 @@ Nova.router.register('details', function (params) {
   function hasEps() { return isSeries && info && info.seasons && info.seasons.length > 0; }
   function manySeasons() { return hasEps() && info.seasons.length > 1; }
 
+  /* Where the Play button starts (episode and position). The home cache gets a head start there
+     while this page is shown (js/homecache.js), so Play starts without waiting on the provider. */
+  var playTarget = null;
+  function warmUp() {
+    if (!playTarget || !Nova.homeCache.enabled() || Nova.router.top() !== screen) return;
+    var ep = playTarget.ep;
+    Nova.homeCache.warm(Nova.api.streamUrl(item, ep), playTarget.pos, (ep && ep.duration) || (info && info.duration) || 0);
+  }
+
   function renderButtons() {
     buttons = [];
+    playTarget = null;
     if (!isSeries) {
       var p = Nova.progress.get('resume:movie:' + item.id);
+      playTarget = { ep: null, pos: p && p.pos > 30 ? p.pos : 0 };
       if (p && p.pos > 30) {
         buttons.push({ icon: 'play', label: 'Resume ' + Nova.fmtTime(p.pos), fn: function () { play(null, p.pos); }, progress: p.dur ? p.pos / p.dur : 0 });
         buttons.push({ icon: 'restart', label: 'Start over', fn: function () { play(null, 0); } });
@@ -49,6 +60,7 @@ Nova.router.register('details', function (params) {
         allEpisodes().forEach(function (e) { if (e.id === r.ep.id) target = e; });
         pos = r.pos || 0;
       }
+      playTarget = target ? { ep: target, pos: pos > 30 ? pos : 0 } : { ep: info.seasons[0].episodes[0], pos: 0 };
       if (target) {
         buttons.push({ icon: 'play', label: (pos > 30 ? 'Resume ' : 'Play ') + 'S' + target.season + ' · E' + target.num, fn: function () { play(target, pos > 30 ? pos : 0); }, progress: r.dur ? pos / r.dur : 0 });
       } else {
@@ -70,6 +82,7 @@ Nova.router.register('details', function (params) {
       [1, 2, 3, 4, 5].map(function (n) { return '<i class="rate-star" data-s="' + n + '"></i>'; }).join('') + '</div>';
     btnIdx = Math.min(btnIdx, buttons.length - 1);
     mark();
+    warmUp();
   }
 
   /* ---------- Episodes ---------- */
@@ -218,14 +231,16 @@ Nova.router.register('details', function (params) {
     el.querySelector('.det-plot').textContent = 'Could not load details: ' + e.message;
   });
 
-  return {
+  var screen = {
     el: el,
     show: function (fresh) {
-      if (fresh) return;
+      if (fresh) return warmUp();
       // Returning from the player: progress has changed.
       renderButtons();
       if (hasEps()) renderSeason();
     },
+    hide: function () { Nova.homeCache.cancelWarm(); },
+    destroy: function () { Nova.homeCache.cancelWarm(); },
     onKey: function (act, e) {
       if (act === 'back') {
         if (zone === 'eps' || zone === 'season') { zone = 'btn'; mark(); return; }
@@ -265,4 +280,5 @@ Nova.router.register('details', function (params) {
       }
     }
   };
+  return screen;
 });

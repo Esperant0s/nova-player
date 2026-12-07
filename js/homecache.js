@@ -6,6 +6,8 @@ Nova.homeCache = (function () {
   var okUntil = 0, downUntil = 0;
   // Whether the cache may be holding the provider connection. Unknown when the app starts.
   var holding = true;
+  // The head start for the title page being shown (see warm), and its timer.
+  var warmXhr = null, warmTimer = null, warmGen = 0, warmKey = '';
 
   // "192.168.1.50", "192.168.1.50:8090" or "http://…" all work; the port defaults to 8090.
   function base() {
@@ -96,6 +98,42 @@ Nova.homeCache = (function () {
       if (!base() || !holding || Date.now() < downUntil) return Promise.resolve();
       holding = false;
       return get('/stop', 1000).catch(function () { downUntil = Date.now() + 60000; });
+    },
+
+    /* A head start while a title's page is shown: after a moment, so scrolling past a title costs
+       nothing, the cache fetches the file's index and the first seconds from where Play would
+       start (url and sec: the provider link and position Play would use). Pressing Play then starts
+       from the computer at home instead of waiting on the provider. Only one at a time. The cache
+       stops downloading when this finishes or is cancelled, so it never holds the account's single
+       connection for longer than that. */
+    warm: function (url, sec, dur) {
+      var key = url + '#' + Math.floor(sec || 0);
+      if (key === warmKey && (warmTimer || warmXhr)) return;   // already on its way (the page redrew)
+      this.cancelWarm();
+      warmKey = key;
+      var root = base(), gen = warmGen;
+      if (!root || !/\.(mp4|m4v|mkv|avi|mov|webm|ts|mpg|mpeg|wmv|flv)(?:\?|$)/i.test(url)) return;
+      warmTimer = setTimeout(function () {
+        warmTimer = null;
+        Nova.homeCache.link(url, false).then(function (link) {
+          if (link === url || gen !== warmGen) return;   // the cache didn't answer, or it was cancelled
+          holding = true;
+          var x = warmXhr = new XMLHttpRequest();
+          x.open('GET', root + '/prefetch?u=' + encodeURIComponent(url) + '&t=' + Math.floor(sec || 0) + '&d=' + Math.floor(dur || 0) + '&warm=1&wait=30000', true);
+          x.timeout = 35000;
+          x.onloadend = function () { if (warmXhr === x) warmXhr = null; };
+          x.send();
+        });
+      }, 1500);
+    },
+
+    // Leaving the page or starting playback: the cache stops the head start.
+    cancelWarm: function () {
+      clearTimeout(warmTimer);
+      warmTimer = null;
+      warmGen++;
+      warmKey = '';
+      if (warmXhr) { var x = warmXhr; warmXhr = null; try { x.abort(); } catch (e) {} }
     }
   };
 })();

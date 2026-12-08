@@ -27,6 +27,11 @@ const PORT = Number(process.env.PORT) || 8090;
 const DIR = process.env.CACHE_DIR || path.join(os.homedir(), 'nova-cache', 'data');
 const MAX_BYTES = (Number(process.env.CACHE_GB) || 100) * 1e9;
 const IDLE_MS = Number(process.env.IDLE_MS) || 60000;  // stop downloading after this long without a TV request
+// A provider connection can get stuck at a trickle while a fresh one runs at full speed. Below this
+// speed for SLOW_S seconds, the download reconnects (waiting twice as long after each one that
+// didn't help, up to 2 minutes).
+const SLOW_BPS = (Number(process.env.SLOW_KBPS) || 100) * 1024;
+const SLOW_S = Number(process.env.SLOW_S) || 15;
 const NEAR_S = 1.5;             // a request the download will reach within this many seconds waits for it instead of moving it
 let speed = 1e6;                // the provider's recent download speed in bytes/s (a moving average)
 let readerSeq = 0;              // orders requests: a newer one wins the download (milliseconds can tie)
@@ -186,6 +191,7 @@ class Entry {
 
   async run(dl) {
     let fails = 0;
+    let slowS = SLOW_S;
     while (!dl.stopped) {
       if (dl.jump != null) { dl.pos = dl.jump; dl.jump = null; }
       if (this.size != null) {
@@ -227,29 +233,52 @@ class Entry {
         dl.jumpAt = null;
         fails = 0;
         let mark = Date.now(), since = 0;
-        for await (const chunk of res.body) {
-          if (dl.stopped || dl.jump != null) break;
-          const n = Math.min(chunk.length, dl.end - dl.pos);
-          since += n;
-          if (Date.now() - mark >= 1000) {
-            speed = speed * 0.7 + since / ((Date.now() - mark) / 1000) * 0.3;
-            mark = Date.now();
-            since = 0;
+        // The watchdog runs on a timer because a stuck connection may deliver no chunk at all.
+        let got = 0, winStart = Date.now();
+        const watch = setInterval(() => {
+          const s = (Date.now() - winStart) / 1000;
+          if (s < slowS) return;
+          if (got / s < SLOW_BPS) {
+            log('slow provider:', this.label, Math.round(got / s / 1024) + ' KB/s for', Math.round(s) + ' s, reconnecting');
+            dl.slow = true;
+            slowS = Math.min(slowS * 2, 120);
+            ctrl.abort();
+          } else { slowS = SLOW_S; got = 0; winStart = Date.now(); }
+        }, 1000);
+        try {
+          for await (const chunk of res.body) {
+            if (dl.stopped || dl.jump != null || dl.slow) break;
+            const n = Math.min(chunk.length, dl.end - dl.pos);
+            since += n;
+            got += n;
+            if (Date.now() - mark >= 1000) {
+              speed = speed * 0.7 + since / ((Date.now() - mark) / 1000) * 0.3;
+              mark = Date.now();
+              since = 0;
+            }
+            if (n > 0) {
+              fs.writeSync(this.fd, chunk, 0, n, dl.pos);
+              this.have = addRange(this.have, dl.pos, dl.pos + n);
+              dl.pos += n;
+              this.saveSoon();
+              this.wake();
+            }
+            if (dl.pos >= dl.end) break;
           }
-          if (n > 0) {
-            fs.writeSync(this.fd, chunk, 0, n, dl.pos);
-            this.have = addRange(this.have, dl.pos, dl.pos + n);
-            dl.pos += n;
-            this.saveSoon();
-            this.wake();
-          }
-          if (dl.pos >= dl.end) break;
-        }
+        } finally { clearInterval(watch); }
         ctrl.abort();   // closes the provider connection when the loop stopped early
+        if (dl.slow) throw new Error('slow');
         if (dl.jump == null && dl.pos < dl.end && !dl.stopped) throw new Error('provider closed the connection');
       } catch (e) {
         if (dl.stopped) break;
-        if (dl.jump != null) continue;
+        if (dl.jump != null) { dl.slow = false; continue; }
+        if (dl.slow) {
+          // A new connection through the original link (the redirect may lead to another server).
+          dl.slow = false;
+          this.src = this.url;
+          await sleep(300);
+          continue;
+        }
         fails++;
         // A remembered redirect target may have expired: go through the original link again.
         this.src = this.url;

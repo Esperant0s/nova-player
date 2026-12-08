@@ -151,6 +151,10 @@ class Entry {
       // A jump that is still on its way counts as where the download is.
       const at = dl.jump != null ? dl.jump : dl.pos;
       if (at <= pos && pos <= at + Math.max(256 * 1024, speed * NEAR_S) && (dl.jump != null || dl.end == null || pos < dl.end)) return;
+      // A jump would start again from where the download already is (everything between it and pos
+      // is missing), so it only costs a new provider request. On a slow provider the TV asks again
+      // every few seconds, and restarting each time made the download slower still.
+      if (from <= at && at <= pos && (dl.jump != null || dl.end == null || pos < dl.end)) return;
       for (const r of this.readers) if (r !== reader && (!reader || r.at > reader.at)) return;
       dl.jump = from;
       dl.jumpAt = Date.now();

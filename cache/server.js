@@ -442,21 +442,33 @@ function hasProbe() {
   }));
 }
 
-function keyframeByte(url, t, ms) {
+function keyframeByte(url, t, ms, signal) {
   const ext = (VIDEO_EXT.exec(new URL(url).pathname) || [''])[0];
   const local = 'http://127.0.0.1:' + PORT + '/v/probe' + ext + '?u=' + encodeURIComponent(url);
   return new Promise((r) => execFile('ffprobe', ['-v', 'error', '-read_intervals', t.toFixed(2) + '%+#1', '-select_streams', 'v:0',
-    '-show_entries', 'packet=pos', '-of', 'csv=p=0', local], { timeout: Math.max(1000, Math.min(ms, 15000)) }, (err, out) => {
+    '-show_entries', 'packet=pos', '-of', 'csv=p=0', local], { timeout: Math.max(1000, Math.min(ms, 15000)), signal }, (err, out) => {
     const pos = parseInt(String(out || '').trim().split(/\s+/)[0], 10);
     r(!err && pos >= 0 ? pos : null);
   }));
 }
 
-async function prefetch(req, res, url, t, d, waitMs) {
-  const t0 = Date.now();
+/* warm: the TV is only showing the title's page, so this is a head start, not a seek. When it is
+   done or the TV cancels it (leaving the page, or playing something), the download stops unless the
+   player has started reading, so it never holds the account's connection for nothing. */
+async function prefetch(req, res, url, t, d, waitMs, warm) {
   const e = entryFor(url);
+  const ac = new AbortController();
   let closed = false;
-  res.on('close', () => { closed = true; });
+  res.on('close', () => { closed = true; ac.abort(); });
+  try { await prefetchSpot(e, res, url, t, d, waitMs, warm, ac.signal, () => closed); } finally {
+    if (warm) setTimeout(() => { if (active === e && !e.readers.size) e.stop('warm-up ' + (res.writableEnded ? 'done' : 'cancelled')); }, 2000);
+  }
+}
+
+async function prefetchSpot(e, res, url, t, d, waitMs, warm, signal, isClosed) {
+  const t0 = Date.now();
+  let closed = isClosed();
+  signal.addEventListener('abort', () => { closed = true; });
   const reply = (o) => { if (!closed) { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(o)); } };
   const until = t0 + waitMs;
   if (e.size == null) {
@@ -466,7 +478,8 @@ async function prefetch(req, res, url, t, d, waitMs) {
   }
   let pos = null, how = 'estimate';
   if (await hasProbe()) {
-    pos = await keyframeByte(url, t, until - Date.now());
+    pos = await keyframeByte(url, t, until - Date.now(), signal);
+    if (closed) return log((warm ? 'warm-up ' : 'prefetch ') + e.label, 'cancelled');
     // An estimate here would say "ready" for bytes the player may not read, and its seek would
     // then wait on the provider with the app frozen. Not ready makes the TV ask again instead.
     if (pos == null) { log('prefetch', e.label, 'at', Math.round(t) + ' s: the index could not be read in time'); return reply({ ready: false, how: 'index' }); }
@@ -487,7 +500,7 @@ async function prefetch(req, res, url, t, d, waitMs) {
     }
   } finally { e.readers.delete(reader); }
   const ready = heldUntil(e.have, pos) >= end;
-  log('prefetch', e.label, 'at', Math.round(t) + ' s (' + how + '):', ready ? 'ready' : 'not ready', 'in', (Date.now() - t0) + ' ms');
+  log(warm ? 'warm-up' : 'prefetch', e.label, 'at', Math.round(t) + ' s (' + how + '):', closed ? 'cancelled' : ready ? 'ready' : 'not ready', 'in', (Date.now() - t0) + ' ms');
   reply({ ready, how, ms: Date.now() - t0 });
 }
 
@@ -516,7 +529,7 @@ const server = http.createServer((req, res) => {
     const target = checkTarget(u.searchParams.get('u'));
     if (!target) { res.writeHead(400); return res.end('not a video link'); }
     const wait = Math.min(Number(u.searchParams.get('wait')) || 20000, 60000);
-    return prefetch(req, res, target, Number(u.searchParams.get('t')) || 0, Number(u.searchParams.get('d')) || 0, wait).catch((err) => {
+    return prefetch(req, res, target, Number(u.searchParams.get('t')) || 0, Number(u.searchParams.get('d')) || 0, wait, u.searchParams.get('warm') === '1').catch((err) => {
       log('error', err.message);
       if (!res.headersSent) { res.writeHead(500); res.end(); }
     });

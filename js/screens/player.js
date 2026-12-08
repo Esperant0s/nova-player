@@ -60,6 +60,8 @@ Nova.router.register('player', function (params) {
   var viaCache = false;
   function open(startAt) {
     var url = Nova.api.streamUrl(item, ep), id = ++opens;
+    // A title page's head start must not compete with playback for the provider connection.
+    Nova.homeCache.cancelWarm();
     nextDismissed = false;
     nextShown = false;
     $('.p-next').classList.remove('show');

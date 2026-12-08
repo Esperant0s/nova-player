@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nova TV emulator</title>
+<style>
+/* VOICE everyday: a test bench to try the new interface
+   IDEA a TV on a dark wall with its remote in front of it
+   PICTURE the live app in a bezel at 16:9, a remote drawn below or beside it
+   COLOUR room #0d0d11, bezel #050507, remote #1b1b22, the app's rose #f43f5e on OK
+   TYPE system sans
+   LAYOUT TV fills the width; remote to the right on wide screens, below on narrow ones */
+:root{color-scheme:dark;--bg:#0d0d11;--ink:#ececf1;--mute:#9a9aa6;--rose:#f43f5e;--key:#26262f;--keyh:#33333e}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:radial-gradient(ellipse at 50% 0,#1b1b24,var(--bg) 70%);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip}
+.top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 20px;padding:14px max(2vw,14px)}
+h1{font-size:20px;margin:0;font-weight:650;letter-spacing:-.01em}
+.seg{display:flex;background:#1b1b22;border-radius:999px;padding:4px}
+.seg button{border:0;background:none;color:var(--mute);font:600 14px system-ui,sans-serif;padding:9px 16px;border-radius:999px;cursor:pointer;min-height:40px}
+.seg button[aria-pressed=true]{background:#fff;color:#000}
+.seg button:focus-visible{outline:2px solid var(--rose);outline-offset:2px}
+.bars{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center}
+.pick{font:600 14px system-ui,sans-serif;color:var(--ink);background:#1b1b22;border-radius:999px;padding:0 16px;min-height:40px;display:inline-flex;align-items:center;cursor:pointer}
+.pick:hover{background:#26262f}
+.libnote{font-size:13px;color:var(--mute);padding:0 max(2vw,14px) 10px;margin-top:-4px}
+.libnote.err{color:#fb7185}
+.stage{display:grid;grid-template-columns:minmax(0,1fr) 210px;gap:22px;padding:0 max(2vw,14px) 18px;align-items:start}
+.tvs{display:grid;gap:14px}
+.tvs.both{grid-template-columns:repeat(2,minmax(0,1fr))}
+.tv figcaption{font-size:13px;color:var(--mute);margin:0 0 6px}
+.tv figcaption b{color:var(--ink)}
+.tv{margin:0}
+.bezel{position:relative;background:#050507;border-radius:12px;padding:10px;box-shadow:0 30px 80px rgba(0,0,0,.6),inset 0 0 0 1px #24242c}
+.bezel iframe{width:100%;aspect-ratio:16/9;height:auto;border:0;display:block;background:#000;border-radius:3px}
+.remote{background:linear-gradient(180deg,#22222b,#16161c);border-radius:44px;padding:26px 20px 30px;box-shadow:0 20px 50px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,255,255,.06);display:grid;justify-items:center;gap:18px;position:sticky;top:14px}
+.pad{position:relative;width:170px;height:170px;border-radius:50%;background:var(--key);box-shadow:inset 0 0 0 1px #3a3a46}
+.pad button{position:absolute;border:0;background:none;color:var(--ink);cursor:pointer;display:grid;place-items:center;font-size:20px}
+.pad .u{left:55px;top:0;width:60px;height:55px}.pad .d{left:55px;bottom:0;width:60px;height:55px}
+.pad .l{left:0;top:55px;width:55px;height:60px}.pad .r{right:0;top:55px;width:55px;height:60px}
+.pad .ok{left:50px;top:50px;width:70px;height:70px;border-radius:50%;background:var(--rose);color:#fff;font:700 15px system-ui,sans-serif;box-shadow:0 4px 12px rgba(244,63,94,.35)}
+.row{display:flex;gap:12px}
+.k{border:0;border-radius:999px;background:var(--key);color:var(--ink);font:600 13px system-ui,sans-serif;min-width:64px;height:44px;padding:0 14px;cursor:pointer}
+.k:hover,.pad button:not(.ok):hover{background:var(--keyh)}
+.k.y{background:#e5b311;color:#111}
+.digits{display:grid;grid-template-columns:repeat(3,44px);gap:8px}
+.digits .k{min-width:0;padding:0}
+button:active{transform:scale(.95)}
+button:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.help{font-size:13px;color:var(--mute);text-align:center;margin:0}
+.notes{padding:0 max(2vw,14px) 28px;max-width:1100px;color:var(--mute);font-size:14px}
+.notes p{margin:0 0 6px}
+kbd{font:600 12px ui-monospace,monospace;background:#22222b;border-radius:4px;padding:1px 6px;color:var(--ink)}
+@media(max-width:900px){.stage{grid-template-columns:minmax(0,1fr)}.tvs.both{grid-template-columns:minmax(0,1fr)}.remote{position:static;max-width:340px;margin:0 auto;grid-template-columns:auto auto;align-items:center;border-radius:32px}.remote .help{grid-column:1/-1}}
+@media(max-width:420px){.remote{grid-template-columns:minmax(0,1fr)}}
+</style>
+</head>
+<body>
+<div class="top">
+  <h1>Nova Player on a TV</h1>
+  <div class="bars">
+    <div class="seg lib" role="group" aria-label="Which library">
+      <button data-l="live" aria-pressed="false" hidden>My provider</button>
+      <button data-l="demo" aria-pressed="true">Demo library</button>
+      <button data-l="mine" aria-pressed="false">Saved library</button>
+    </div>
+    <label class="pick">Load library file…<input type="file" id="file" accept=".json,application/json" hidden></label>
+    <div class="seg mode" role="group" aria-label="Which version">
+      <button data-m="after" aria-pressed="true">New (PR 3)</button>
+      <button data-m="before" aria-pressed="false">Current</button>
+      <button data-m="both" aria-pressed="false">Side by side</button>
+    </div>
+  </div>
+</div>
+<p class="libnote" id="libnote" aria-live="polite"></p>
+
+<div class="stage">
+  <div class="tvs" id="tvs"></div>
+  <div class="remote" aria-label="Remote control">
+    <div class="pad">
+      <button class="u" data-k="up" aria-label="Up">▲</button>
+      <button class="l" data-k="left" aria-label="Left">◀</button>
+      <button class="ok" data-k="ok">OK</button>
+      <button class="r" data-k="right" aria-label="Right">▶</button>
+      <button class="d" data-k="down" aria-label="Down">▼</button>
+    </div>
+    <div style="display:grid;gap:12px;justify-items:center">
+      <div class="row"><button class="k" data-k="back">Back</button><button class="k" data-k="playpause">▶︎❚❚</button></div>
+      <div class="row"><button class="k y" data-k="yellow" aria-label="Yellow: My List">My List</button><button class="k" data-k="info">Info</button></div>
+      <div class="digits"><button class="k" data-k="1">1</button><button class="k" data-k="2">2</button><button class="k" data-k="3">3</button><button class="k" data-k="4">4</button><button class="k" data-k="5">5</button><button class="k" data-k="0">0</button></div>
+    </div>
+    <p class="help">Or use the keyboard: arrows, <kbd>Enter</kbd> OK, <kbd>Backspace</kbd> Back, <kbd>Space</kbd> play, <kbd>F</kbd> My List.</p>
+  </div>
+</div>
+
+<div class="notes">
+  <p>This is the real app code, sized as a 1920×1080 TV and scaled to fit. The demo library gets some sample provider-style categories (“EN | MARVEL COLLECTION 4K”, “ACTION ▶ VOD”…) so Home looks like a real account.</p>
+  <p class="live-only" hidden><b style="color:var(--ink)">My provider</b> shows your real provider library through the home server, and movies, episodes and channels play. Your login stays on the server: this page only ever sees it as “nova”. Your account allows a limited number of streams at once, so don’t play something here while someone watches on the TV, and play in one TV at a time in side by side mode. Some movies won’t play in a browser (for example HEVC video or some audio formats in MKV files) even though the TV plays them.</p>
+  <p><b style="color:var(--ink)">Saved library</b> uses a copy of your own provider library, made on your computer with <code>node tools/library-snapshot.js</code> from the nova-player folder. The copy holds titles, categories, plots, episode lists and small posters. It has no server address, login or stream links. It stays in this browser only and is never uploaded. Details pages and episode lists are included for the newest titles and the first few in each category. Other titles open with just their basic info.</p>
+  <p class="artifact-only">Videos come from other websites, which this page isn't allowed to load, so the player opens but can't play. With the demo library, posters are coloured placeholders for the same reason. Everything else, including moving around, menus and timing, behaves as on the TV. A real TV is slower than a computer, so smoothness differences show more there.</p>
+  <p>In side by side mode, every key goes to both TVs at once.</p>
+</div>
+
+<script>
+{
+  const tvs = document.getElementById('tvs');
+  const srv = window.novaServer || null;
+  const LABEL = srv
+    ? { after: '<b>New</b>: ' + srv.refs.after + (srv.builds.after ? ' (' + srv.builds.after + ')' : ''), before: '<b>Current</b>: ' + srv.refs.before + (srv.builds.before ? ' (' + srv.builds.before + ')' : '') }
+    : { after: '<b>New</b>: pull request 3', before: '<b>Current</b>: main today' };
+  if (srv) {
+    document.querySelector('.seg.mode [data-m=after]').textContent = 'New';
+    document.querySelectorAll('.artifact-only').forEach(e => { e.hidden = true; });
+  }
+  if (srv && srv.live) {
+    document.querySelector('[data-l=live]').hidden = false;
+    document.querySelectorAll('.live-only').forEach(e => { e.hidden = false; });
+  }
+  let frames = [], current = 'after';
+  const show = (mode) => {
+    const list = mode === 'both' ? ['after', 'before'] : [mode];
+    tvs.className = 'tvs' + (mode === 'both' ? ' both' : '');
+    tvs.innerHTML = list.map(v => `<figure class="tv"><figcaption>${LABEL[v]}</figcaption><div class="bezel"><iframe src="${v}/index.html" title="Nova ${v === 'after' ? 'new' : 'current'} version" allow="fullscreen"></iframe></div></figure>`).join('');
+    frames = Array.from(tvs.querySelectorAll('iframe'));
+    document.querySelectorAll('.seg.mode button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.m === mode)));
+    current = mode;
+    try { localStorage.setItem('novaEmuMode', mode); } catch (e) {}
+  };
+  const send = (k) => frames.forEach(f => { try { f.contentWindow.postMessage({ novaKey: k }, '*'); } catch (e) {} });
+  document.querySelectorAll('.seg.mode button').forEach(b => b.addEventListener('click', () => show(b.dataset.m)));
+  document.querySelectorAll('[data-k]').forEach(b => b.addEventListener('click', () => { send(b.dataset.k); b.blur(); }));
+  const KEYS = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', Enter: 'ok', Backspace: 'back', Escape: 'back', ' ': 'playpause', f: 'yellow', F: 'yellow', i: 'info', I: 'info', '[': 'rw', ']': 'ff' };
+  document.addEventListener('keydown', (e) => {
+    const k = KEYS[e.key] || (/^[0-9]$/.test(e.key) ? e.key : null);
+    if (!k) return;
+    // Enter and Space on a focused remote button press that button instead.
+    if ((k === 'ok' || k === 'playpause') && document.activeElement && document.activeElement.tagName === 'BUTTON') return;
+    e.preventDefault();
+    send(k);
+  });
+  /* My library: the saved copy is kept in this browser's IndexedDB and handed to the TVs through
+     window.novaSnapshot, which the app's emulator shim reads before the app starts. */
+  const note = document.getElementById('libnote');
+  const db = () => new Promise((res, rej) => {
+    const r = indexedDB.open('nova-emu', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('kv');
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+  });
+  const idb = (mode, val) => db().then(d => new Promise((res, rej) => {
+    const st = d.transaction('kv', mode ? 'readwrite' : 'readonly').objectStore('kv');
+    const r = mode ? st.put(val, 'snapshot') : st.get('snapshot');
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+  }));
+  let saved = null, lib = srv && srv.live ? 'live' : 'demo';
+  try { lib = localStorage.getItem('novaEmuLib') || lib; } catch (e) {}
+  if (lib === 'live' && !(srv && srv.live)) lib = 'demo';
+  const describe = (s) => {
+    const n = (t) => ((s.lib[t] || {}).items || []).length.toLocaleString();
+    return `${n('movie')} movies, ${n('series')} series and ${n('live')} channels, saved ${new Date(s.made).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}`;
+  };
+  const setLib = (want, msg, err) => {
+    lib = want === 'mine' && !saved ? 'demo' : want;
+    try { localStorage.setItem('novaEmuLib', lib); } catch (e) {}
+    window.novaLib = lib;
+    window.novaSnapshot = lib === 'mine' ? saved : null;
+    document.querySelectorAll('.seg.lib button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.l === lib)));
+    note.className = 'libnote' + (err ? ' err' : '');
+    note.textContent = msg || (lib === 'live' ? 'Showing your real provider library. The first load takes a minute while the whole library comes in.'
+      : lib === 'mine' ? 'Showing your saved library: ' + describe(saved) + '.'
+      : saved ? 'Showing the demo library. Your saved library is ready under Saved library.'
+      : srv && srv.live ? 'Showing the demo library.'
+      : 'Showing the demo library. To see your own, make a library file on your computer and load it here.');
+    show(current);
+  };
+  document.querySelectorAll('.seg.lib button').forEach(b => b.addEventListener('click', () => {
+    if (b.dataset.l === 'mine' && !saved) { document.getElementById('file').click(); return; }
+    setLib(b.dataset.l);
+  }));
+  document.getElementById('file').addEventListener('change', (e) => {
+    const f = e.target.files && e.target.files[0];
+    e.target.value = '';
+    if (!f) return;
+    note.className = 'libnote'; note.textContent = 'Reading ' + f.name + '…';
+    f.text().then((t) => {
+      const s = JSON.parse(t);
+      if (!s || s.nova !== 'library-snapshot' || !s.lib) throw new Error('not a library file');
+      saved = s;
+      return idb(true, s).catch(() => { /* kept for this visit only */ }).then(() => setLib('mine'));
+    }).catch((err) => setLib(lib, 'That file could not be used (' + err.message + '). Make it with node tools/library-snapshot.js.', true));
+  });
+  let start = 'after';
+  try { start = localStorage.getItem('novaEmuMode') || 'after'; } catch (e) {}
+  current = ['after', 'before', 'both'].includes(start) ? start : 'after';
+  Promise.resolve().then(() => idb(false)).catch(() => null).then((s) => { saved = s || null; setLib(lib); });
+}
+</script>
+</body>
+</html>

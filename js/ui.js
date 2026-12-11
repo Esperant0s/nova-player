@@ -209,7 +209,7 @@ Nova.Backdrop = function (container) {
    of the slowest things a TV can draw, so the poster is shrunk to a few pixels once and the
    browser stretches that: it looks like a heavy blur and costs almost nothing. Drawing a
    cross-origin image is allowed; only reading its pixels back would not be, and we never do. */
-Nova.Backdrop.soft = function (src) {
+Nova.Backdrop.soft = function (src, ready) {
   var c = document.createElement('canvas');
   c.className = 'bd-blur';
   c.width = 16; c.height = 9;
@@ -228,13 +228,30 @@ Nova.Backdrop.soft = function (src) {
       ctx.fillRect(0, 0, 16, 9);
       c.classList.add('loaded');
     } catch (e) { /* leaves the plain background */ }
+    if (ready) ready();
   };
+  // Without it the layer still shows: the poster over the plain background.
+  img.onerror = function () { if (ready) ready(); };
   img.src = src;
   return c;
 };
 
+/* How a new picture replaces the old one, the same way every time:
+   1. The picture downloads and is decoded off-screen, with the poster's blurred copy drawn too, so
+      nothing on the layer pops in late. Until then the old picture stays as it is.
+   2. The layer is added hidden, the browser is made to see it hidden, and one frame later it
+      starts to fade in. Without that step a picture that came from the cache can appear at once.
+   3. The old picture stays fully visible underneath while the new one fades in over it, and is
+      removed once the fade has finished. Only one see-through full-screen layer is ever blended,
+      and there is no dark dip halfway. */
 Nova.Backdrop.prototype = {
-  clear: function () { this.key = null; this._swap(null); },
+  clear: function () {
+    this.key = null;
+    Array.prototype.forEach.call(this.el.querySelectorAll('.bd-layer'), function (old) {
+      old.classList.remove('on');
+      Nova.Backdrop.afterFade(old, function () { old.parentNode && old.parentNode.removeChild(old); });
+    });
+  },
   /* done (optional) is called once: true when the new picture starts fading in (or is already the
      one showing), false when it fails to load or another picture is asked for first. */
   show: function (src, mode, done) {
@@ -243,10 +260,21 @@ Nova.Backdrop.prototype = {
     if (!src) { this.clear(); return done(false); }
     if (key === this.key) return done(true);
     this.key = key;
-    var self = this, layer = Nova.el('div', 'bd-layer bd-' + mode), main = new Image();
+    var self = this, layer = Nova.el('div', 'bd-layer bd-' + mode), main = new Image(), waiting = 1, failed = false;
     main.className = 'bd-main';
+    function part() {
+      if (failed || --waiting) return;
+      if (self.key !== key) return done(false);
+      self._swap(layer, function () { done(self.key === key); });
+    }
+    function fail() {
+      failed = true;
+      if (self.key === key) self.key = null;
+      done(false);
+    }
     if (mode === 'poster') {
-      layer.appendChild(Nova.Backdrop.soft(src));
+      waiting++;
+      layer.appendChild(Nova.Backdrop.soft(src, part));
       main.src = Nova.hiResPoster(src);
       // Fall back to the provider's own copy if TMDB doesn't have it.
       main.onerror = function () { if (main.src !== src) main.src = src; else fail(); };
@@ -254,28 +282,43 @@ Nova.Backdrop.prototype = {
       main.src = src;
       main.onerror = fail;
     }
-    function fail() {
-      self._drop(layer);
-      if (self.key === key) self.key = null;
-      done(false);
-    }
     main.onload = function () {
-      if (self.key !== key) { self._drop(layer); return done(false); }
-      self._swap(layer);
-      done(true);
+      if (self.key !== key) return done(false);
+      // Decoding a big picture can take a moment on the TV; decode() does it off the main thread.
+      if (main.decode) main.decode().then(part, part); else part();
     };
     layer.appendChild(main);
-    this.el.appendChild(layer);
   },
-  _swap: function (layer) {
-    Array.prototype.forEach.call(this.el.querySelectorAll('.bd-layer.on'), function (old) {
-      if (old === layer) return;
-      old.classList.remove('on');
-      setTimeout(function () { old.parentNode && old.parentNode.removeChild(old); }, 600);
+  _swap: function (layer, started) {
+    var el = this.el;
+    el.appendChild(layer);
+    void layer.offsetWidth;   // the browser now knows the layer is hidden, so the fade always runs
+    requestAnimationFrame(function () {
+      if (!layer.parentNode) return started();
+      layer.classList.add('on');
+      started();
+      Nova.Backdrop.afterFade(layer, function () {
+        // Everything under the new picture is hidden by it now.
+        if (layer.parentNode !== el) return;
+        for (var o = layer.previousSibling, p; o; o = p) {
+          p = o.previousSibling;
+          if (o.classList && o.classList.contains('bd-layer')) el.removeChild(o);
+        }
+      });
     });
-    if (layer) setTimeout(function () { layer.classList.add('on'); }, 20);
-  },
-  _drop: function (layer) { layer.parentNode && layer.parentNode.removeChild(layer); }
+  }
+};
+
+// Runs fn once the layer's fade has ended, or a little after the longest fade if no event comes.
+Nova.Backdrop.afterFade = function (layer, fn) {
+  var t, once = function (e) {
+    if (e && (e.target !== layer || e.propertyName !== 'opacity')) return;
+    clearTimeout(t);
+    layer.removeEventListener('transitionend', once);
+    fn();
+  };
+  layer.addEventListener('transitionend', once);
+  t = setTimeout(once, 1500);
 };
 
 Nova.ui = {

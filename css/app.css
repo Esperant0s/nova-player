@@ -573,9 +573,6 @@ body[data-sub="xl"] .p-subs span { font-size: 68px; }
 .idle.on { opacity: 1; }
 .idle-bg { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; }
 .idle-bg .bd-layer { transition: opacity 1.2s ease; }
-/* A slow drift, so the picture is never still. */
-.idle-bg .bd-wide .bd-main { animation: idle-drift 14s ease-out both; }
-@keyframes idle-drift { from { transform: scale(1); } to { transform: scale(1.08); } }
 .idle-bg .bd-poster .bd-main { right: 230px; top: 170px; width: 480px; height: 720px; }
 .idle-shade {
   position: absolute; left: 0; top: 0; width: 1920px; height: 1080px;

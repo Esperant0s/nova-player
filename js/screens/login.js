@@ -15,7 +15,7 @@ Nova.router.register('login', function () {
   function render() {
     var m = MODES[mode];
     var html = '<div class="login-bg"></div><div class="login-box">' +
-      '<div class="login-logo"><b>N</b>NOVA</div><p class="login-sub">Sign in with the details from your IPTV provider.</p>' +
+      '<div class="login-logo"><b>N</b>ova</div><p class="login-sub">Sign in with the details from your IPTV provider.</p>' +
       '<div class="login-tabs">';
     MODES.forEach(function (mm, i) { html += '<div class="tab' + (i === mode ? ' on' : '') + '">' + mm.label + '</div>'; });
     html += '</div>';

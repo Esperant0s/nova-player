@@ -8,10 +8,12 @@
 
 Nova.idle = (function () {
   var SLIDE_MS = 12000, CHECK_MS = 5000, MAX_SLIDES = 30, PAUSED_MS = 10 * 60000;
+  // How long a slide's TMDB search, and then its picture, may take before the slide is skipped.
+  var ART_WAIT_MS = 4000, LOAD_MS = 15000;
   // A title that was on the slideshow stays off it for this long, while there are others to show.
   var REST_MS = 3 * 86400000;
   var el = null, bd = null, slides = [], at = 0, cur = null;
-  var lastAct = Date.now(), shownAt = 0, slideTimer = null, token = 0;
+  var lastAct = Date.now(), shownAt = 0, slideTimer = null, token = 0, fails = 0;
 
   // Minutes of no input before it starts; 0 is off.
   function wait() { return Nova.prefs.get('idleMin', 3) * 60000; }
@@ -69,7 +71,7 @@ Nova.idle = (function () {
   function create() {
     el = Nova.el('div', 'idle',
       '<div class="idle-bg"></div><div class="idle-shade"></div>' +
-      '<div class="idle-logo login-logo"><b>N</b>NOVA</div><div class="idle-clock"></div>' +
+      '<div class="idle-logo login-logo"><b>N</b>ova</div><div class="idle-clock"></div>' +
       '<div class="idle-info"><div class="bb-kicker"></div><h1 class="bb-title"></h1><div class="bb-meta"></div><p class="bb-plot"></p></div>' +
       '<div class="hints idle-hints">' + (overPlayer() ? '<span>Press any key to go back to what you were watching</span>'
         : '<span><b>OK</b> Open this title</span><span>Any other key to go back</span>') + '</div>');
@@ -77,26 +79,63 @@ Nova.idle = (function () {
     el.addEventListener('click', function () { hide(); });
   }
 
-  // The title's details (plot, backdrop) need a request; the slide changes once they are in.
+  /* The picture for a slide: a backdrop (the provider's, or one found on TMDB), else the poster.
+     The TMDB search waits a few seconds at most; whatever it finds later is kept for next time. */
+  function pick(it, info) {
+    var wide = info.backdrop || it.backdrop || Nova.artwork.now(it);
+    var poster = { src: it.img || info.poster, mode: 'poster' };
+    if (wide) return Promise.resolve({ src: wide, mode: 'wide' });
+    var late = new Promise(function (ok) { setTimeout(function () { ok(''); }, ART_WAIT_MS); });
+    return Promise.race([Nova.artwork.find(it, info), late]).then(function (url) {
+      return url ? { src: url, mode: 'wide' } : poster;
+    }, function () { return poster; });
+  }
+
+  /* The next slide is made ready while the current one stays on screen: its details, then its
+     picture, fully downloaded. Only then do the picture and the text change together, so a name is
+     never shown over another title's picture. A slide whose picture won't load is skipped. */
   function next() {
     clearTimeout(slideTimer);
     if (!el || !slides.length) return;
-    var s = slides[at++ % slides.length], tk = ++token;
-    var go = function (info) {
-      if (tk !== token || !el) return;
-      draw(s, info);
-      markShown(s);
-      // A single slide has nothing to move on to.
-      if (slides.length > 1) slideTimer = setTimeout(next, SLIDE_MS);
+    var s = slides[at++ % slides.length], tk = ++token, settled = false, asked = false;
+    var live = function () { return tk === token && !!el; };
+    var skip = function () {
+      if (settled || !live()) return;
+      settled = true;
+      // A picture still downloading must not appear later under the current slide's text.
+      if (asked) bd.key = null;
+      // Give up for now when nothing loads at all (no network); try again a slide-length later.
+      if (++fails >= slides.length) { fails = 0; slideTimer = setTimeout(next, SLIDE_MS); }
+      else next();
     };
-    Nova.api.info(s.item).then(go, function () { go({}); });
+    // A picture that takes this long is treated as failed; the current slide stays meanwhile.
+    var guard = setTimeout(skip, LOAD_MS);
+    Nova.api.info(s.item).then(null, function () { return {}; }).then(function (info) {
+      info = info || {};
+      if (!live()) return;
+      return pick(s.item, info).then(function (art) {
+        if (!live() || settled) return;
+        asked = true;
+        bd.show(art.src, art.mode, function (ok) {
+          if (settled || !live()) return;
+          if (!ok) { clearTimeout(guard); return skip(); }
+          settled = true;
+          clearTimeout(guard);
+          fails = 0;
+          draw(s, info);
+          markShown(s);
+          // A single slide has nothing to move on to.
+          if (slides.length > 1) slideTimer = setTimeout(next, SLIDE_MS);
+        });
+      });
+    }).then(null, skip);
   }
 
+  // Called as the new picture starts fading in: the old text fades out and the new text fades in.
   function draw(s, info) {
-    var it = s.item, box = el.querySelector('.idle-info');
+    var it = s.item, box = el.querySelector('.idle-info'), first = !cur;
     cur = it;
     el.querySelector('.idle-clock').textContent = Nova.fmtClock();
-    // The text fades out, changes, and fades back in with the new picture.
     box.classList.remove('on');
     setTimeout(function () {
       if (cur !== it || !el) return;
@@ -106,8 +145,7 @@ Nova.idle = (function () {
       box.querySelector('.bb-meta').innerHTML = Nova.Billboard.meta(it, info);
       box.querySelector('.bb-plot').textContent = info.plot || it.plot || '';
       box.classList.add('on');
-    }, 450);
-    Nova.Billboard.art(bd, it, info);
+    }, first ? 0 : 450);
   }
 
   // The TV's own screensaver would otherwise cover the slideshow after a while.
@@ -120,6 +158,7 @@ Nova.idle = (function () {
     slides = build();
     if (!slides.length) return false;
     at = 0;
+    fails = 0;
     create();
     document.getElementById('overlay').appendChild(el);
     shownAt = Date.now();

@@ -70,7 +70,7 @@ Nova.menu = {
       if (it.round) round += '<div class="menu-item round" data-i="' + i + '" title="' + it.label + '">' + Nova.icon(it.icon) + '</div>';
       else tabs += '<div class="menu-item" data-i="' + i + '">' + it.label + '</div>';
     });
-    root.innerHTML = '<div class="menu-logo"><b>N</b><span>NOVA</span></div><div class="menu-tabs">' + tabs + '</div><div class="menu-round">' + round + '</div>';
+    root.innerHTML = '<div class="menu-logo"><b>N</b><span>ova</span></div><div class="menu-tabs">' + tabs + '</div><div class="menu-round">' + round + '</div>';
     this.root = root;
     this.els = [];
     var self = this;
@@ -235,10 +235,13 @@ Nova.Backdrop.soft = function (src) {
 
 Nova.Backdrop.prototype = {
   clear: function () { this.key = null; this._swap(null); },
-  show: function (src, mode) {
+  /* done (optional) is called once: true when the new picture starts fading in (or is already the
+     one showing), false when it fails to load or another picture is asked for first. */
+  show: function (src, mode, done) {
     var key = mode + '|' + src;
-    if (!src) return this.clear();
-    if (key === this.key) return;
+    done = done || function () {};
+    if (!src) { this.clear(); return done(false); }
+    if (key === this.key) return done(true);
     this.key = key;
     var self = this, layer = Nova.el('div', 'bd-layer bd-' + mode), main = new Image();
     main.className = 'bd-main';
@@ -246,14 +249,20 @@ Nova.Backdrop.prototype = {
       layer.appendChild(Nova.Backdrop.soft(src));
       main.src = Nova.hiResPoster(src);
       // Fall back to the provider's own copy if TMDB doesn't have it.
-      main.onerror = function () { if (main.src !== src) main.src = src; else self._drop(layer); };
+      main.onerror = function () { if (main.src !== src) main.src = src; else fail(); };
     } else {
       main.src = src;
-      main.onerror = function () { self._drop(layer); };
+      main.onerror = fail;
+    }
+    function fail() {
+      self._drop(layer);
+      if (self.key === key) self.key = null;
+      done(false);
     }
     main.onload = function () {
-      if (self.key !== key) return self._drop(layer);
+      if (self.key !== key) { self._drop(layer); return done(false); }
       self._swap(layer);
+      done(true);
     };
     layer.appendChild(main);
     this.el.appendChild(layer);
